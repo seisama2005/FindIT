@@ -15,7 +15,7 @@ const currentDir = path.dirname(fileURLToPath(import.meta.url));
 
 app.use(requestLogger);
 app.use(express.json({ limit: '2mb' }));
-app.get('/', (req, res) => res.sendFile(path.resolve(currentDir, '..', 'index.html')));
+app.get('/', express.static(path.resolve(currentDir, '..'), { index: 'index.html' }));
 app.use('/src', express.static(path.resolve(currentDir, '..', 'src')));
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', database: isFirebaseConfigured() ? 'configured' : 'not-configured' });

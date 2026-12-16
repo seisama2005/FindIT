@@ -4,6 +4,31 @@ import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
 
+test('root serves the frontend with static middleware without exposing project files', async () => {
+  const script = `
+    const { default: app } = await import('./server/app.js');
+    const server = app.listen(0, '127.0.0.1', async () => {
+      try {
+        const baseUrl = 'http://127.0.0.1:' + server.address().port;
+        const home = await fetch(baseUrl + '/');
+        const homeHtml = await home.text();
+        const backendFile = await fetch(baseUrl + '/server/app.js');
+        if (home.status !== 200 || !homeHtml.includes('<main id="app"') || backendFile.status !== 404) {
+          process.exitCode = 1;
+        }
+      } catch {
+        process.exitCode = 1;
+      } finally {
+        server.close();
+      }
+    });
+  `;
+  await execFileAsync(process.execPath, ['--input-type=module', '-e', script], {
+    cwd: process.cwd(),
+    env: { ...process.env, FIREBASE_PROJECT_ID: '', GOOGLE_APPLICATION_CREDENTIALS: '' }
+  });
+});
+
 test('database requests report missing Firebase credentials as HTTP 503', async () => {
   const script = `
     const { default: app } = await import('./server/app.js');

@@ -1,5 +1,6 @@
 @baseUrl = http://localhost:3000/api
 @token = replace-with-jwt
+@adminToken = replace-with-admin-jwt
 @itemId = replace-with-item-id
 @claimId = replace-with-claim-id
 @userId = replace-with-user-id
@@ -7,6 +8,9 @@
 
 ### Health
 GET {{baseUrl}}/health
+
+### Google sign-in configuration (requires Firebase Web App values)
+GET {{baseUrl}}/auth/google-config
 
 ### Public browse (supports q, type, category, location, status, sort, page, limit)
 GET {{baseUrl}}/items?type=found&sort=newest&page=1&limit=9
@@ -224,3 +228,153 @@ Content-Type: application/json
 
 ### Expected 404: nonexistent item
 GET {{baseUrl}}/items/not-a-real-item-id
+
+### Expected 400: malformed Google sign-in token
+POST {{baseUrl}}/auth/google
+Content-Type: application/json
+
+{
+  "idToken": "invalid"
+}
+
+### Expected 400: invalid recovery email
+POST {{baseUrl}}/auth/forgot-password
+Content-Type: application/json
+
+{
+  "email": "not-an-email"
+}
+
+### Expected 400: malformed verification code
+POST {{baseUrl}}/auth/verify-email
+Content-Type: application/json
+
+{
+  "email": "student@example.edu",
+  "code": "12x"
+}
+
+### Expected 400: invalid resend email
+POST {{baseUrl}}/auth/resend-verification
+Content-Type: application/json
+
+{
+  "email": "not-an-email"
+}
+
+### Expected 400: invalid reset token/password
+POST {{baseUrl}}/auth/reset-password
+Content-Type: application/json
+
+{
+  "token": "invalid",
+  "password": "short",
+  "confirmPassword": "different"
+}
+
+### Expected 400: invalid registration data
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "name": "",
+  "email": "not-an-email",
+  "password": "short"
+}
+
+### Expected 401: invalid login credentials
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "unknown@example.edu",
+  "password": "incorrect-password"
+}
+
+### Expected 401: current-user endpoints without authentication
+GET {{baseUrl}}/auth/me
+
+###
+PATCH {{baseUrl}}/auth/me
+Content-Type: application/json
+
+{
+  "name": "Changed Name"
+}
+
+### Expected 400: upload request without an image
+POST {{baseUrl}}/items/upload
+Authorization: Bearer {{token}}
+Content-Type: multipart/form-data; boundary=FindITBoundary
+
+--FindITBoundary--
+
+### Expected 403: remove another user's report
+DELETE {{baseUrl}}/items/{{otherUsersItemId}}
+Authorization: Bearer {{token}}
+
+### Expected 403: non-admin cannot change item status
+PATCH {{baseUrl}}/items/{{itemId}}/status
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "status": "returned"
+}
+
+### Expected 400: unsupported item status (administrator)
+PATCH {{baseUrl}}/items/{{itemId}}/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "status": "invalid"
+}
+
+### Expected 401: submit a claim without authentication
+POST {{baseUrl}}/claims
+Content-Type: application/json
+
+{
+  "itemId": "{{itemId}}",
+  "explanation": "I can identify the unique mark."
+}
+
+### Expected 400: claim explanation is too short
+POST {{baseUrl}}/claims
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "itemId": "{{itemId}}",
+  "explanation": "Mine"
+}
+
+### Expected 401: private claims without authentication
+GET {{baseUrl}}/claims/mine
+
+### Expected 403: non-admin cannot list all claims
+GET {{baseUrl}}/claims
+Authorization: Bearer {{token}}
+
+### Expected 400: unsupported claim status (administrator)
+PATCH {{baseUrl}}/claims/{{claimId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "status": "invalid"
+}
+
+### Expected 400: invalid admin overview filter
+GET {{baseUrl}}/admin/overview?from=2026-02-31
+Authorization: Bearer {{adminToken}}
+
+### Expected 400: invalid user active flag (administrator)
+PATCH {{baseUrl}}/admin/users/{{userId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "active": "false"
+}
