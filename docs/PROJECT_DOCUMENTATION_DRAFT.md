@@ -42,7 +42,7 @@ DOrSU students and personnel may lose belongings or find items on campus. Withou
 
 ### 1.4 Scope and limitations
 
-FindIT includes public search, filters, sorting and pagination; email/password and Google sign-in; email ownership verification; password recovery; lost/found reports; private claims; administrator review; and dashboards. Newly selected images are previewed locally but are not uploaded or persisted because remote image storage is disabled. The application is a web app, not a native mobile app. The full application requires a Node.js host and Firebase; GitHub Pages only serves static files.
+FindIT includes public search, filters, sorting and pagination; email/password and Google sign-in; email ownership verification; password recovery; lost/found reports with optional Cloudinary-stored photographs; private claims; administrator review; and dashboards. Claim evidence remains private and is not included in the public item-photo workflow. The application is a web app, not a native mobile app. The full application requires a Node.js host, Firebase, and Cloudinary; GitHub Pages only serves static files.
 
 ### 1.5 Tech stack
 

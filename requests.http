@@ -104,11 +104,23 @@ Content-Type: application/json
   "type": "lost"
 }
 
-### Upload item photograph (replace the placeholder with a real image; valid files return 503 while Firebase Storage is disabled on Spark)
-POST {{baseUrl}}/items/upload
+### Create a lost report with an optional photograph (the image is saved with the report)
+POST {{baseUrl}}/items
 Authorization: Bearer {{token}}
 Content-Type: multipart/form-data; boundary=FindITBoundary
 
+--FindITBoundary
+Content-Disposition: form-data; name="item"
+Content-Type: application/json
+
+{
+  "name": "Blue water bottle",
+  "category": "Personal Belongings",
+  "description": "A blue reusable bottle with a silver lid.",
+  "date": "2026-12-10",
+  "location": "Science Building",
+  "type": "lost"
+}
 --FindITBoundary
 Content-Disposition: form-data; name="image"; filename="item.jpg"
 Content-Type: image/jpeg
@@ -302,8 +314,8 @@ Content-Type: application/json
   "name": "Changed Name"
 }
 
-### Expected 400: upload request without an image
-POST {{baseUrl}}/items/upload
+### Expected 400: multipart report without an item JSON field
+POST {{baseUrl}}/items
 Authorization: Bearer {{token}}
 Content-Type: multipart/form-data; boundary=FindITBoundary
 

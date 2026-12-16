@@ -54,7 +54,7 @@ export default class FormView extends View {
                 <input id="item-image" name="image" type="file" accept="image/jpeg,image/png,image/webp,image/gif">
                 <span class="field-error" data-error-for="image"></span>
                 <img id="image-preview" class="image-preview" src="${source ? escapeHTML(source) : ''}" alt="Selected item photograph preview" ${source ? 'style="display:block"' : ''}>
-                <span class="privacy-note">Photo previews work locally. Remote storage is disabled on the Firebase Spark plan, so a newly selected photo will not be saved.</span>
+                <span class="privacy-note">Optional JPG, PNG, WebP, or GIF image. Photos up to 5 MB are optimized and displayed on the public report when submitted.</span>
               </div>
               <div class="form-field full">
                 <p class="privacy-note">Do not include phone numbers, addresses, or sensitive identification details. Your reports are associated with your account.</p>

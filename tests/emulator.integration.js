@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
+import { Writable } from 'node:stream';
 import bcrypt from 'bcrypt';
 
 await import('dotenv/config');
@@ -107,6 +108,68 @@ test('FindIT API workflows against an isolated Firestore Emulator', { timeout: 6
   const createdItems = [];
   const createdClaims = [];
   const extraVerificationIds = [];
+  const uploadedPublicIds = [];
+  const cleanupPublicIds = new Set();
+  const deletionCalls = [];
+  let failNextUpload = false;
+  let deletionFailuresRemaining = 0;
+  let failItemSave = false;
+  let replacementCheck = null;
+  let replacementWasSavedBeforeDelete = false;
+  process.env.CLOUDINARY_CLOUD_NAME = 'test-cloud';
+  process.env.CLOUDINARY_API_KEY = 'test-api-key';
+  process.env.CLOUDINARY_API_SECRET = 'test-api-secret';
+  const [{ v2: cloudinary }, { processPendingCloudinaryDeletions }] = await Promise.all([
+    import('cloudinary'),
+    import('../server/services/imageCleanup.js')
+  ]);
+  t.mock.method(cloudinary.uploader, 'upload_stream', (options, callback) => {
+    const publicId = `${options.folder}/${options.public_id}`;
+    uploadedPublicIds.push(publicId);
+    if (replacementCheck) replacementCheck.newPublicId = publicId;
+    return new Writable({
+      write(chunk, encoding, done) {
+        done();
+      },
+      final(done) {
+        done();
+        queueMicrotask(() => {
+          if (failNextUpload) {
+            failNextUpload = false;
+            callback(new Error('Mock Cloudinary upload failure.'));
+            return;
+          }
+          callback(null, {
+            secure_url: `https://res.cloudinary.com/test-cloud/image/upload/${publicId}.jpg`,
+            public_id: publicId
+          });
+        });
+      }
+    });
+  });
+  t.mock.method(cloudinary.uploader, 'destroy', async (publicId) => {
+    deletionCalls.push(publicId);
+    if (replacementCheck) {
+      const savedItem = await db.collection('items').doc(replacementCheck.itemId).get();
+      replacementWasSavedBeforeDelete = savedItem.data()?.imagePublicId === replacementCheck.newPublicId &&
+        replacementCheck.newPublicId !== replacementCheck.previousPublicId;
+      replacementCheck = null;
+    }
+    if (deletionFailuresRemaining > 0) {
+      deletionFailuresRemaining -= 1;
+      throw new Error('Mock Cloudinary deletion failure.');
+    }
+    return { result: 'ok' };
+  });
+  const itemDocumentPrototype = Object.getPrototypeOf(db.collection('items').doc(`mock-${suffix}`));
+  const originalItemSet = itemDocumentPrototype.set;
+  t.mock.method(itemDocumentPrototype, 'set', function (...args) {
+    if (failItemSave && this.parent.id === 'items') {
+      failItemSave = false;
+      return Promise.reject(new Error('Mock Firestore item-save failure.'));
+    }
+    return originalItemSet.apply(this, args);
+  });
 
   async function request(path, { method = 'GET', token, body, form } = {}) {
     const headers = {};
@@ -230,6 +293,25 @@ test('FindIT API workflows against an isolated Firestore Emulator', { timeout: 6
     });
     if (result.status === 201) createdItems.push(result.data.item.id);
     return result;
+  }
+
+  function reportData(type = 'lost', overrides = {}) {
+    return {
+      name: type === 'found' ? 'Photo test found item' : 'Photo test lost item',
+      category: 'Electronics',
+      description: 'A report used to verify Cloudinary image storage.',
+      date: new Date().toISOString().slice(0, 10),
+      location: 'Test library',
+      type,
+      ...overrides
+    };
+  }
+
+  function imageForm(item, bytes = Uint8Array.from([0xff, 0xd8, 0xff, 0x00])) {
+    const form = new FormData();
+    form.append('item', JSON.stringify(item));
+    form.append('image', new Blob([bytes], { type: 'image/jpeg' }), 'test.jpg');
+    return form;
   }
 
   async function createClaim(token, itemId, explanation) {
@@ -567,25 +649,172 @@ test('FindIT API workflows against an isolated Firestore Emulator', { timeout: 6
     });
     assert.equal(invalidTransition.status, 409);
 
-    const noToken = await request('/items/upload', { method: 'POST' });
+    const noToken = await request('/items', {
+      method: 'POST',
+      form: imageForm(reportData())
+    });
     assert.equal(noToken.status, 401);
-    const mismatchForm = new FormData();
-    mismatchForm.append('image', new Blob(['not an image'], { type: 'image/jpeg' }), 'fake.jpg');
-    const invalidUpload = await request('/items/upload', { method: 'POST', token: owner.token, form: mismatchForm });
+    const mismatchForm = imageForm(reportData(), Buffer.from('not an image'));
+    const invalidUpload = await request('/items', { method: 'POST', token: owner.token, form: mismatchForm });
     assert.equal(invalidUpload.status, 400);
-    const imageForm = new FormData();
-    imageForm.append('image', new Blob([Uint8Array.from([0xff, 0xd8, 0xff, 0x00])], { type: 'image/jpeg' }), 'test.jpg');
-    const disabledUpload = await request('/items/upload', { method: 'POST', token: owner.token, form: imageForm });
-    assert.equal(disabledUpload.status, 503);
-    const largeForm = new FormData();
-    largeForm.append('image', new Blob([Buffer.alloc(5 * 1024 * 1024 + 1)], { type: 'image/png' }), 'large.png');
-    const oversizedUpload = await request('/items/upload', { method: 'POST', token: owner.token, form: largeForm });
+    const largeForm = imageForm(reportData(), Buffer.alloc(5 * 1024 * 1024 + 1));
+    const oversizedUpload = await request('/items', { method: 'POST', token: owner.token, form: largeForm });
     assert.equal(oversizedUpload.status, 413);
+
+    const photoCreate = await request('/items', {
+      method: 'POST',
+      token: owner.token,
+      form: imageForm(reportData())
+    });
+    assert.equal(photoCreate.status, 201);
+    const photoItemId = photoCreate.data.item.id;
+    createdItems.push(photoItemId);
+    assert.equal('imagePublicId' in photoCreate.data.item, false);
+    const photoItemRef = db.collection('items').doc(photoItemId);
+    let photoRecord = (await photoItemRef.get()).data();
+    assert.match(photoRecord.imageUrl, /^https:\/\/res\.cloudinary\.com\//);
+    assert.match(photoRecord.imagePublicId, /^findit\/[0-9a-f-]{36}$/i);
+    assert.equal(photoRecord.imagePublicId, uploadedPublicIds[uploadedPublicIds.length - 1]);
+    cleanupPublicIds.add(photoRecord.imagePublicId);
+    const publicPhoto = await request(`/items/${photoItemId}`);
+    assert.equal(publicPhoto.data.item.imageUrl, photoRecord.imageUrl);
+    assert.equal('imagePublicId' in publicPhoto.data.item, false);
+    const ownerPhotoList = await request('/items/mine', { token: owner.token });
+    assert.equal(ownerPhotoList.data.items.find((item) => item.id === photoItemId).imageUrl, photoRecord.imageUrl);
+    assert.equal('imagePublicId' in ownerPhotoList.data.items.find((item) => item.id === photoItemId), false);
+    const adminPhotoOverview = await request('/admin/overview', { token: adminToken });
+    assert.equal('imagePublicId' in adminPhotoOverview.data.items.find((item) => item.id === photoItemId), false);
+
+    const uploadCountBeforeUnauthorizedEdit = uploadedPublicIds.length;
+    const unauthorizedPhotoEdit = await request(`/items/${photoItemId}`, {
+      method: 'PUT',
+      token: firstClaimant.token,
+      form: imageForm(reportData('lost', { name: 'Unauthorized replacement' }))
+    });
+    assert.equal(unauthorizedPhotoEdit.status, 403);
+    assert.equal(uploadedPublicIds.length, uploadCountBeforeUnauthorizedEdit);
+
+    const previousPublicId = photoRecord.imagePublicId;
+    replacementCheck = { itemId: photoItemId, previousPublicId };
+    const replacement = await request(`/items/${photoItemId}`, {
+      method: 'PUT',
+      token: owner.token,
+      form: imageForm(reportData('lost', { name: 'Replaced item photo' }))
+    });
+    assert.equal(replacement.status, 200);
+    assert.equal(replacementWasSavedBeforeDelete, true);
+    photoRecord = (await photoItemRef.get()).data();
+    assert.notEqual(photoRecord.imagePublicId, previousPublicId);
+    assert.equal(replacement.data.item.imageUrl, photoRecord.imageUrl);
+    assert.equal(deletionCalls.includes(previousPublicId), true);
+    cleanupPublicIds.add(photoRecord.imagePublicId);
+    const clientImageReference = await request('/items', {
+      method: 'POST',
+      token: owner.token,
+      body: { ...reportData(), imageUrl: 'https://example.test/not-a-cloudinary-image.jpg' }
+    });
+    assert.equal(clientImageReference.status, 400);
+    const clientPublicId = await request('/items', {
+      method: 'POST',
+      token: owner.token,
+      body: { ...reportData(), imagePublicId: previousPublicId }
+    });
+    assert.equal(clientPublicId.status, 400);
+
+    failNextUpload = true;
+    const failedUpload = await request('/items', {
+      method: 'POST',
+      token: owner.token,
+      form: imageForm(reportData('lost', { name: 'Upload failure test' }))
+    });
+    assert.equal(failedUpload.status, 502);
+
+    failItemSave = true;
+    deletionFailuresRemaining = 2;
+    const failedSave = await request('/items', {
+      method: 'POST',
+      token: owner.token,
+      form: imageForm(reportData('lost', { name: 'Firestore failure test' }))
+    });
+    assert.equal(failedSave.status, 503);
+    const failedSavePublicId = uploadedPublicIds[uploadedPublicIds.length - 1];
+    assert.equal(deletionCalls.includes(failedSavePublicId), true);
+    assert.equal((await db.collection('items').where('imagePublicId', '==', failedSavePublicId).get()).empty, true);
+    cleanupPublicIds.add(failedSavePublicId);
+    const orphanCleanupQuery = await db.collection('cloudinaryImageCleanup')
+      .where('publicId', '==', failedSavePublicId).get();
+    assert.equal(orphanCleanupQuery.size, 1);
+    const orphanCleanup = orphanCleanupQuery.docs[0];
+    assert.equal(orphanCleanup.data().status, 'pending');
+    await orphanCleanup.ref.update({ nextAttemptAt: 0 });
+    const orphanRetry = await processPendingCloudinaryDeletions();
+    assert.equal(orphanRetry.completed >= 1, true);
+    assert.equal((await orphanCleanup.ref.get()).data().status, 'completed');
 
     const deleted = await request(`/items/${lost.data.item.id}`, { method: 'DELETE', token: owner.token });
     assert.equal(deleted.status, 204);
     const deletedItem = await request(`/items/${lost.data.item.id}`);
     assert.equal(deletedItem.status, 404);
+
+    deletionFailuresRemaining = 1;
+    const attackerSuppliedPublicId = 'findit/00000000-0000-4000-8000-000000000000';
+    const failedCleanupDelete = await request(`/items/${photoItemId}`, {
+      method: 'DELETE',
+      token: owner.token,
+      body: { imagePublicId: attackerSuppliedPublicId }
+    });
+    assert.equal(failedCleanupDelete.status, 202);
+    assert.equal(deletionCalls.includes(attackerSuppliedPublicId), false);
+    assert.equal(deletionCalls.includes(photoRecord.imagePublicId), true);
+    assert.equal((await photoItemRef.get()).data().status, 'removed');
+    const replacementCleanupQuery = await db.collection('cloudinaryImageCleanup')
+      .where('publicId', '==', photoRecord.imagePublicId).get();
+    assert.equal(replacementCleanupQuery.size, 1);
+    const replacementCleanup = replacementCleanupQuery.docs[0];
+    assert.equal(replacementCleanup.data().status, 'pending');
+    await replacementCleanup.ref.update({ nextAttemptAt: 0 });
+    const retryResult = await processPendingCloudinaryDeletions();
+    assert.equal(retryResult.completed >= 1, true);
+    assert.equal((await replacementCleanup.ref.get()).data().status, 'completed');
+    assert.equal((await photoItemRef.get()).data().imagePublicId, photoRecord.imagePublicId);
+
+    const returnedPhoto = await request('/items', {
+      method: 'POST',
+      token: owner.token,
+      form: imageForm(reportData('lost', { name: 'Returned item photo' }))
+    });
+    assert.equal(returnedPhoto.status, 201);
+    createdItems.push(returnedPhoto.data.item.id);
+    const returnedPhotoRecord = (await db.collection('items').doc(returnedPhoto.data.item.id).get()).data();
+    cleanupPublicIds.add(returnedPhotoRecord.imagePublicId);
+    const deletionCountBeforeReturn = deletionCalls.length;
+    const returnWithPhoto = await request(`/items/${returnedPhoto.data.item.id}/status`, {
+      method: 'PATCH',
+      token: adminToken,
+      body: { status: 'returned' }
+    });
+    assert.equal(returnWithPhoto.status, 200);
+    assert.equal(deletionCalls.length, deletionCountBeforeReturn);
+    assert.equal((await db.collection('items').doc(returnedPhoto.data.item.id).get()).data().imagePublicId,
+      returnedPhotoRecord.imagePublicId);
+
+    const adminRemovedPhoto = await request('/items', {
+      method: 'POST',
+      token: owner.token,
+      form: imageForm(reportData('lost', { name: 'Admin removal test' }))
+    });
+    assert.equal(adminRemovedPhoto.status, 201);
+    createdItems.push(adminRemovedPhoto.data.item.id);
+    const adminRemovedRecord = (await db.collection('items').doc(adminRemovedPhoto.data.item.id).get()).data();
+    cleanupPublicIds.add(adminRemovedRecord.imagePublicId);
+    const adminRemoved = await request(`/items/${adminRemovedPhoto.data.item.id}/status`, {
+      method: 'PATCH',
+      token: adminToken,
+      body: { status: 'removed' }
+    });
+    assert.equal(adminRemoved.status, 200);
+    assert.equal(deletionCalls.includes(adminRemovedRecord.imagePublicId), true);
+    assert.equal((await db.collection('items').doc(adminRemovedPhoto.data.item.id).get()).data().status, 'removed');
 
     const registrationRateLimited = await request('/auth/register', {
       method: 'POST',
@@ -608,6 +837,10 @@ test('FindIT API workflows against an isolated Firestore Emulator', { timeout: 6
     for (const id of createdUsers) batch.delete(db.collection('users').doc(id));
     for (const id of [...createdUsers, ...extraVerificationIds]) batch.delete(db.collection('emailVerifications').doc(id));
     for (const id of [`expired-${suffix}`, ...createdUsers]) batch.delete(db.collection('passwordResets').doc(id));
+    for (const publicId of cleanupPublicIds) {
+      const cleanupId = createHash('sha256').update(publicId).digest('hex');
+      batch.delete(db.collection('cloudinaryImageCleanup').doc(cleanupId));
+    }
     await batch.commit();
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     await smtp.close();

@@ -131,11 +131,17 @@ export async function fetchCurrentUser() {
   return user;
 }
 
-export async function saveItem(item, id) {
+export async function saveItem(item, id, imageFile) {
+  let body = item;
+  if (imageFile?.size) {
+    body = new FormData();
+    body.append('item', JSON.stringify(item));
+    body.append('image', imageFile, imageFile.name || 'item-image');
+  }
   const data = id
-    ? await request(`/items/${encodeURIComponent(id)}`, { method: 'PUT', body: item })
-    : await request('/items', { method: 'POST', body: item });
-  return data.item;
+    ? await request(`/items/${encodeURIComponent(id)}`, { method: 'PUT', body })
+    : await request('/items', { method: 'POST', body });
+  return { ...data.item, cleanupPending: data.cleanupPending === true };
 }
 
 export async function deleteItem(id) {

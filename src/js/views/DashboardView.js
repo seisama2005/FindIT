@@ -18,8 +18,10 @@ function badge(value) {
 function itemTable(items, admin = false) {
   if (!items.length) return '<div class="dashboard-empty">No reports to show.</div>';
   return `<div class="table-wrap"><table class="data-table"><thead><tr><th>Item</th><th>Reference</th><th>Location</th><th>Date</th><th>Status</th><th>Actions</th></tr></thead><tbody>
-    ${items.map((item) => `<tr data-search="${escapeHTML(`${item.name} ${item.category} ${item.location} ${getReferenceLabel(item)}`.toLowerCase())}" data-status="${escapeHTML(item.status || 'active')}">
-      <td><strong>${escapeHTML(item.name)}</strong><br><small>${escapeHTML(item.category)}</small>${admin && item.verificationDetails ? `<br><small class="verification-details"><strong>Private verification details:</strong> ${escapeHTML(item.verificationDetails)}</small>` : ''}</td>
+    ${items.map((item) => {
+      const source = imageSource(item.imageUrl);
+      return `<tr data-search="${escapeHTML(`${item.name} ${item.category} ${item.location} ${getReferenceLabel(item)}`.toLowerCase())}" data-status="${escapeHTML(item.status || 'active')}">
+      <td>${source ? `<img class="dashboard-item-photo" src="${escapeHTML(source)}" alt="Photo of ${escapeHTML(item.name)}" loading="lazy">` : ''}<strong>${escapeHTML(item.name)}</strong><br><small>${escapeHTML(item.category)}</small>${admin && item.verificationDetails ? `<br><small class="verification-details"><strong>Private verification details:</strong> ${escapeHTML(item.verificationDetails)}</small>` : ''}</td>
       <td>${escapeHTML(getReferenceLabel(item))}</td><td>${escapeHTML(item.location)}</td><td>${formatDate(item.date || item.createdAt)}</td><td>${badge(item.status)}</td>
       <td><div class="table-actions">
         <a class="button button-outline" href="#/item/${encodeURIComponent(item.id)}">View</a>
@@ -27,7 +29,8 @@ function itemTable(items, admin = false) {
         ${admin && item.status === 'active' ? `<button class="button button-outline" data-action="return-item" data-id="${escapeHTML(item.id)}">Returned</button>` : ''}
         ${item.status === 'active' ? `<button class="button button-outline" data-action="delete-item" data-id="${escapeHTML(item.id)}">Remove</button>` : ''}
       </div></td>
-    </tr>`).join('')}
+    </tr>`;
+    }).join('')}
   </tbody></table></div>`;
 }
 

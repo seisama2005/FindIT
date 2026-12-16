@@ -208,7 +208,6 @@ async function showReport(type, editId = '', routeId) {
     if (!validateForm(form, validateReport, values)) return;
     setLoading(form, true, options.editId ? 'Saving…' : 'Submitting…');
     try {
-      const imageUrl = item?.imageUrl || '';
       const report = {
         name: values.name,
         category: values.category,
@@ -216,15 +215,20 @@ async function showReport(type, editId = '', routeId) {
         date: values.date,
         location: values.location,
         type: options.type,
-        imageUrl,
         estimatedValue: values.estimatedValue || null,
         ...(options.type === 'found' && values.verificationDetails !== undefined
           ? { verificationDetails: values.verificationDetails }
           : {})
       };
-      const saved = await model.saveItem(report, options.editId || undefined);
+      const imageFile = values.image && typeof values.image === 'object' && values.image.size > 0
+        ? values.image
+        : undefined;
+      const saved = await model.saveItem(report, options.editId || undefined, imageFile);
       if (routeId !== navigationId) return;
-      view.toast(`Report ${options.editId ? 'updated' : 'submitted'} · Reference ${saved.reference || saved.id}.`);
+      view.toast(saved.cleanupPending
+        ? 'Report saved, but old photo cleanup is queued for retry.'
+        : `Report ${options.editId ? 'updated' : 'submitted'} · Reference ${saved.reference || saved.id}.`,
+      saved.cleanupPending ? 'error' : 'success');
       navigateTo('/dashboard');
     } catch (error) {
       showNotice(form.querySelector('#report-message'), error.message, true);
@@ -424,9 +428,9 @@ async function handleDashboardAction(action, data, admin, tab, routeId) {
   try {
     if (action === 'delete-item') {
       if (!window.confirm('Remove this report? It will no longer appear in public listings.')) return;
-      await model.deleteItem(data.id);
+      const result = await model.deleteItem(data.id);
       if (routeId !== navigationId) return;
-      view.toast('Report removed.');
+      view.toast(result?.message || 'Report removed.', result?.cleanupPending ? 'error' : 'success');
       return reloadDashboard(admin, tab, routeId);
     }
     if (action === 'return-item') {

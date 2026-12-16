@@ -7,6 +7,7 @@ FindIT helps DOrSU students and personnel report lost belongings, post found ite
 - Node.js 22 or newer (Firebase Admin SDK 14.6.0 requires Node.js 22+)
 - A Firebase project with Cloud Firestore enabled
 - Firebase Admin credentials available through Application Default Credentials
+- A Cloudinary account for item photographs
 
 ## Configure
 
@@ -22,8 +23,9 @@ Set these values in `.env`:
 - `JWT_SECRET` to a privately generated random value of at least 24 characters
 - `PORT=3000`
 - `ADMIN_EMAIL` and `ADMIN_INITIAL_PASSWORD` to a private initial administrator email and password (the seed script requires a password of at least 16 characters)
+- `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` from your Cloudinary account
 
-Never paste credentials into chat, commit `.env`, or copy the service-account JSON into the repository. `.env` and service-account files are ignored by Git.
+Never paste credentials into chat, commit `.env`, or copy the service-account JSON into the repository. `.env` and service-account files are ignored by Git. Cloudinary credentials are read only by the Express backend; do not add them to browser code or log them.
 
 ## Email verification and password recovery
 
@@ -66,11 +68,11 @@ Open `http://localhost:3000`. To create the initial administrator and seed sampl
 - Private claim submission, administrator review, transactional approval, and a user-facing claim timeline.
 - Private found-item verification details visible to administrators, not public item responses.
 - Firestore-backed administrator statistics and charts.
-- Responsive interface, client/server validation, inline feedback, and local image previews.
+- Responsive interface, client/server validation, inline feedback, and Cloudinary-backed item photographs.
 
-## Image storage limitation (Firebase Spark)
+## Item image storage (Cloudinary)
 
-Firebase Cloud Storage is not initialized or used. New buckets require the Blaze plan, and this project must not enable billing. Photo selection and local previews work, but newly selected images are not uploaded or persisted. Existing public image URLs remain displayable.
+Lost and found report photos are uploaded by authenticated Express requests to Cloudinary's `findit` folder. Uploads accept JPG, PNG, WebP, or GIF files up to 5 MB; Cloudinary resizes images to fit within 1600×1600 pixels and applies automatic quality/format optimization. Firestore stores the HTTPS delivery URL and server-generated Cloudinary public ID. Replacing a photo saves the new item first and then removes the old asset. Removing a post soft-deletes its Firestore record and queues image deletion; failed deletions remain in Firestore for scheduled retries. Returning an item does not delete its photo. Claim evidence remains private and is not uploaded through the public item-photo workflow. This uses Cloudinary and does not enable Firebase Storage or Blaze billing.
 
 ## API and tests
 

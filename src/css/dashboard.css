@@ -81,3 +81,11 @@
   .overview-filters { align-items: stretch; }
   .overview-filters > * { width: 100%; }
 }
+.dashboard-item-photo {
+  display: block;
+  width: 52px;
+  height: 52px;
+  margin-bottom: 6px;
+  border-radius: 8px;
+  object-fit: cover;
+}

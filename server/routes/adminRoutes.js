@@ -98,7 +98,7 @@ router.get('/overview', async (req, res, next) => {
         monthlyReports: monthlyCounts(itemRecords),
         monthlyReturned: monthlyCounts(returnedItems, 'updatedAt')
       },
-      items: itemRecords,
+      items: itemRecords.map(({ imagePublicId, ...item }) => item),
       claims: claimRecords,
       users: users.docs.map((doc) => {
         const { passwordHash, ...safeUser } = doc.data();
