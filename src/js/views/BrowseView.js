@@ -1,0 +1,71 @@
+import View from './View.js';
+import { escapeHTML, formatDate, formatStatus } from '../logic/itemLogic.js';
+import { imageSource } from './domHelpers.js';
+
+const categories = ['Electronics', 'Personal Belongings', 'Identification Cards', 'School Supplies', 'Clothing', 'Accessories', 'Others'];
+
+function itemCard(item) {
+  const source = imageSource(item.imageUrl);
+  return `
+    <article class="item-card">
+      <div class="item-photo-wrap">
+        ${source ? `<img class="item-photo" src="${escapeHTML(source)}" alt="${escapeHTML(item.name)}" loading="lazy">` : '<div class="item-photo-placeholder" role="img" aria-label="No photograph available">◇</div>'}
+        <span class="type-badge ${escapeHTML(item.type)}">${escapeHTML(item.type)}</span>
+      </div>
+      <div class="item-card-body">
+        <div class="item-title-row">
+          <div><h2 class="item-title">${escapeHTML(item.name)}</h2><span class="item-category">${escapeHTML(item.category)}</span></div>
+          <span class="status-badge ${escapeHTML(item.status || 'active')}">${escapeHTML(formatStatus(item.status || 'active'))}</span>
+        </div>
+        <div class="item-meta">
+          <span>◷ ${formatDate(item.date || item.createdAt)}</span>
+          <span>⌖ ${escapeHTML(item.location)}</span>
+        </div>
+        <a class="button button-outline button-small" href="#/item/${encodeURIComponent(item.id)}">View Details</a>
+      </div>
+    </article>`;
+}
+
+export default class BrowseView extends View {
+  renderBrowse(result, filters = {}, loadError = '') {
+    const items = result?.items || [];
+    const pages = result?.pages || 0;
+    const currentPage = Number(result?.page || filters.page || 1);
+    this.render(`
+      <section class="browse-header"><div class="container"><p class="eyebrow">Campus listings</p><h1>Browse Items</h1><p>Search recent lost and found reports from the DOrSU community.</p></div></section>
+      <div class="container browse-layout">
+        <form class="filter-panel" id="browse-filters">
+          <h2>Filter results</h2>
+          <div class="filter-field"><label for="filter-query">Search</label><input id="filter-query" name="q" type="search" value="${escapeHTML(filters.q || '')}" placeholder="Item or description"></div>
+          <div class="filter-field"><label for="filter-type">Item type</label><select id="filter-type" name="type"><option value="">All types</option><option value="lost" ${filters.type === 'lost' ? 'selected' : ''}>Lost</option><option value="found" ${filters.type === 'found' ? 'selected' : ''}>Found</option></select></div>
+          <div class="filter-field"><label for="filter-category">Category</label><select id="filter-category" name="category"><option value="">All categories</option>${categories.map((category) => `<option value="${escapeHTML(category)}" ${filters.category === category ? 'selected' : ''}>${escapeHTML(category)}</option>`).join('')}</select></div>
+          <div class="filter-field"><label for="filter-location">Location</label><input id="filter-location" name="location" value="${escapeHTML(filters.location || '')}" placeholder="Campus building"></div>
+          <div class="filter-field"><label for="filter-from">Reported from</label><input id="filter-from" name="from" type="date" value="${escapeHTML(filters.from || '')}"></div>
+          <div class="filter-field"><label for="filter-to">Reported to</label><input id="filter-to" name="to" type="date" value="${escapeHTML(filters.to || '')}"></div>
+          <div class="filter-field"><label for="filter-status">Status</label><select id="filter-status" name="status"><option value="">All statuses</option><option value="active" ${filters.status === 'active' ? 'selected' : ''}>Active</option><option value="claim_approved" ${filters.status === 'claim_approved' ? 'selected' : ''}>Claim approved</option><option value="returned" ${filters.status === 'returned' ? 'selected' : ''}>Returned</option></select></div>
+          <button class="button button-primary" type="submit">Apply filters</button>
+        </form>
+        <section class="browse-results" aria-label="Item results">
+          <div class="browse-toolbar"><p>${loadError ? 'Listings are currently unavailable.' : `${result?.total || 0} ${result?.total === 1 ? 'item' : 'items'} found`}</p>
+            <label>Sort <select id="sort-items" aria-label="Sort items"><option value="newest" ${filters.sort !== 'oldest' ? 'selected' : ''}>Newest first</option><option value="oldest" ${filters.sort === 'oldest' ? 'selected' : ''}>Oldest first</option></select></label>
+          </div>
+          ${loadError ? `<div class="error-panel" role="alert"><h2>Could not load listings</h2><p>${escapeHTML(loadError)}</p></div>` :
+            items.length ? `<div class="item-grid">${items.map(itemCard).join('')}</div>` : '<div class="empty-state"><h3>No matching items</h3><p>Try changing your search or filters.</p></div>'}
+          ${pages > 1 ? `<nav class="pagination" aria-label="Item pages"><button data-page="${currentPage - 1}" ${currentPage <= 1 ? 'disabled' : ''} aria-label="Previous page">‹</button>${Array.from({ length: pages }, (_, index) => index + 1).map((page) => `<button data-page="${page}" ${page === currentPage ? 'aria-current="page"' : ''}>${page}</button>`).join('')}<button data-page="${currentPage + 1}" ${currentPage >= pages ? 'disabled' : ''} aria-label="Next page">›</button></nav>` : ''}
+        </section>
+      </div>`);
+  }
+
+  addHandlerFilters(handler) {
+    this.app.querySelector('#browse-filters')?.addEventListener('submit', (event) => {
+      event.preventDefault();
+      handler(Object.fromEntries(new FormData(event.currentTarget).entries()));
+    });
+    this.app.querySelector('#sort-items')?.addEventListener('change', (event) => {
+      handler({ sort: event.target.value });
+    });
+    this.app.querySelectorAll('[data-page]').forEach((button) => {
+      button.addEventListener('click', () => handler({ page: button.dataset.page }));
+    });
+  }
+}

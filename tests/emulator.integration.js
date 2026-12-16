@@ -1,0 +1,615 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
+import { createServer as createHttpServer } from 'node:http';
+import { createServer as createNetServer } from 'node:net';
+import bcrypt from 'bcrypt';
+
+await import('dotenv/config');
+process.env.FIREBASE_PROJECT_ID = 'demo-findit';
+process.env.JWT_SECRET = 'emulator-only-test-secret-with-enough-length';
+process.env.FIREBASE_WEB_API_KEY = 'emulator-public-api-key';
+process.env.FIREBASE_AUTH_DOMAIN = 'demo-findit.firebaseapp.test';
+process.env.FIREBASE_WEB_APP_ID = '1:123456789:web:emulator';
+delete process.env.GOOGLE_APPLICATION_CREDENTIALS;
+delete process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+assert.ok(process.env.FIRESTORE_EMULATOR_HOST, 'Run this test through the Firestore Emulator.');
+
+const [{ default: app }, { getDatabase }] = await Promise.all([
+  import('../server/app.js'),
+  import('../server/config/firebase.js')
+]);
+
+async function startSmtpCapture() {
+  const messages = [];
+  const server = createNetServer((socket) => {
+    socket.setEncoding('utf8');
+    socket.write('220 localhost FindIT test SMTP\r\n');
+    let buffer = '';
+    let readingMessage = false;
+    let authStep = 0;
+
+    socket.on('data', (chunk) => {
+      buffer += chunk;
+      while (true) {
+        if (readingMessage) {
+          const end = buffer.indexOf('\r\n.\r\n');
+          if (end === -1) return;
+          messages.push(buffer.slice(0, end));
+          buffer = buffer.slice(end + 5);
+          readingMessage = false;
+          socket.write('250 Message accepted\r\n');
+          continue;
+        }
+
+        const end = buffer.indexOf('\r\n');
+        if (end === -1) return;
+        const line = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        const command = line.toUpperCase();
+        if (command.startsWith('EHLO') || command.startsWith('HELO')) {
+          socket.write('250-localhost\r\n250-AUTH PLAIN LOGIN\r\n250 SIZE 52428800\r\n');
+        } else if (command.startsWith('AUTH PLAIN ')) {
+          socket.write('235 Authentication successful\r\n');
+        } else if (command === 'AUTH PLAIN') {
+          socket.write('334 \r\n');
+          authStep = 3;
+        } else if (command === 'AUTH LOGIN') {
+          socket.write('334 VXNlcm5hbWU6\r\n');
+          authStep = 1;
+        } else if (authStep === 1) {
+          socket.write('334 UGFzc3dvcmQ6\r\n');
+          authStep = 2;
+        } else if (authStep === 2 || authStep === 3) {
+          socket.write('235 Authentication successful\r\n');
+          authStep = 0;
+        } else if (command.startsWith('MAIL FROM:') || command.startsWith('RCPT TO:')) {
+          socket.write('250 Accepted\r\n');
+        } else if (command === 'DATA') {
+          socket.write('354 End data with <CR><LF>.<CR><LF>\r\n');
+          readingMessage = true;
+        } else if (command === 'QUIT') {
+          socket.write('221 Bye\r\n');
+          socket.end();
+          return;
+        } else {
+          socket.write('250 Accepted\r\n');
+        }
+      }
+    });
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  return {
+    messages,
+    port: server.address().port,
+    close: () => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))
+  };
+}
+
+test('FindIT API workflows against an isolated Firestore Emulator', { timeout: 60000 }, async (t) => {
+  const smtp = await startSmtpCapture();
+  process.env.SMTP_HOST = '127.0.0.1';
+  process.env.SMTP_PORT = String(smtp.port);
+  process.env.SMTP_USER = 'emulator-test-user';
+  process.env.SMTP_PASS = 'emulator-test-password';
+  process.env.SMTP_FROM = 'FindIT Test <findit@example.test>';
+  process.env.APP_BASE_URL = 'http://localhost:3000';
+
+  const server = createHttpServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const baseUrl = `http://127.0.0.1:${server.address().port}/api`;
+  const db = getDatabase();
+  const suffix = randomUUID();
+  const createdUsers = [];
+  const createdItems = [];
+  const createdClaims = [];
+  const extraVerificationIds = [];
+
+  async function request(path, { method = 'GET', token, body, form } = {}) {
+    const headers = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    const response = await fetch(`${baseUrl}${path}`, {
+      method,
+      headers,
+      body: form || (body === undefined ? undefined : JSON.stringify(body))
+    });
+    const data = response.status === 204 ? null : await response.json();
+    return { status: response.status, data };
+  }
+
+  async function register(name) {
+    const email = `${name}-${suffix}@example.edu`;
+    const firstEmailIndex = smtp.messages.length;
+    const result = await request('/auth/register', {
+      method: 'POST',
+      body: { name, email, password: 'a-private-test-password' }
+    });
+    assert.equal(result.status, 201);
+    createdUsers.push(createHash('sha256').update(email).digest('hex'));
+    const userId = createHash('sha256').update(email).digest('hex');
+    const verificationCode = smtp.messages[firstEmailIndex].replace(/=\r?\n/g, '')
+      .match(/six-digit code[\s\S]{0,300}?(\d{6})/i)?.[1];
+    assert.ok(verificationCode, 'Registration should send a six-digit verification code.');
+    const storedVerification = await db.collection('emailVerifications').doc(userId).get();
+    assert.equal(storedVerification.data().codeHash,
+      createHmac('sha256', process.env.JWT_SECRET).update(`${email}:${verificationCode}`).digest('hex'));
+    assert.equal('code' in storedVerification.data(), false);
+    assert.equal(storedVerification.data().expiresAt - storedVerification.data().createdAt, 10 * 60 * 1000);
+
+    if (name === 'owner') {
+      const wrongPasswordLogin = await request('/auth/login', {
+        method: 'POST',
+        body: { email, password: 'wrong-password' }
+      });
+      assert.equal(wrongPasswordLogin.status, 401);
+      const unverifiedLogin = await request('/auth/login', {
+        method: 'POST',
+        body: { email, password: 'a-private-test-password' }
+      });
+      assert.equal(unverifiedLogin.status, 403);
+      const resendIndex = smtp.messages.length;
+      const resend = await request('/auth/resend-verification', { method: 'POST', body: { email } });
+      assert.equal(resend.status, 200);
+      const unknownResend = await request('/auth/resend-verification', {
+        method: 'POST',
+        body: { email: `unknown-${suffix}@example.edu` }
+      });
+      assert.equal(unknownResend.status, resend.status);
+      assert.deepEqual(unknownResend.data, resend.data);
+      const resentCode = smtp.messages[resendIndex].replace(/=\r?\n/g, '')
+        .match(/six-digit code[\s\S]{0,300}?(\d{6})/i)?.[1];
+      assert.ok(resentCode, 'Resending should deliver a six-digit verification code.');
+      const wrongCode = resentCode === '000000' ? '000001' : '000000';
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        const rejectedCode = await request('/auth/verify-email', {
+          method: 'POST',
+          body: { email, code: wrongCode }
+        });
+        assert.equal(rejectedCode.status, 400);
+      }
+      const lockedCode = await request('/auth/verify-email', {
+        method: 'POST',
+        body: { email, code: resentCode }
+      });
+      assert.equal(lockedCode.status, 400);
+
+      const secondResendIndex = smtp.messages.length;
+      const secondResend = await request('/auth/resend-verification', { method: 'POST', body: { email } });
+      assert.equal(secondResend.status, 200);
+      const finalCode = smtp.messages[secondResendIndex].replace(/=\r?\n/g, '')
+        .match(/six-digit code[\s\S]{0,300}?(\d{6})/i)?.[1];
+      assert.ok(finalCode, 'A locked account should be able to request a fresh code.');
+      const verified = await request('/auth/verify-email', {
+        method: 'POST',
+        body: { email, code: finalCode }
+      });
+      assert.equal(verified.status, 200);
+      const reused = await request('/auth/verify-email', {
+        method: 'POST',
+        body: { email, code: finalCode }
+      });
+      assert.equal(reused.status, 400);
+    } else {
+      const verified = await request('/auth/verify-email', {
+        method: 'POST',
+        body: { email, code: verificationCode }
+      });
+      assert.equal(verified.status, 200);
+      const reused = await request('/auth/verify-email', {
+        method: 'POST',
+        body: { email, code: verificationCode }
+      });
+      assert.equal(reused.status, 400);
+    }
+    return { email, user: { id: userId } };
+  }
+
+  async function createItem(token, overrides = {}) {
+    const result = await request('/items', {
+      method: 'POST',
+      token,
+      body: {
+        name: 'Test found headphones',
+        category: 'Electronics',
+        description: 'Blue over-ear headphones with a case.',
+        date: new Intl.DateTimeFormat('en-CA', {
+          timeZone: 'Asia/Manila',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit'
+        }).format(new Date()),
+        location: 'Test library',
+        type: 'found',
+        verificationDetails: 'A small scratch inside the case.',
+        ...overrides
+      }
+    });
+    if (result.status === 201) createdItems.push(result.data.item.id);
+    return result;
+  }
+
+  async function createClaim(token, itemId, explanation) {
+    const result = await request('/claims', {
+      method: 'POST',
+      token,
+      body: { itemId, explanation }
+    });
+    if (result.status === 201) createdClaims.push(result.data.claim.id);
+    return result;
+  }
+
+  try {
+    const health = await request('/health');
+    assert.equal(health.status, 200);
+    assert.equal(health.data.database, 'configured');
+    const googleConfig = await request('/auth/google-config');
+    assert.equal(googleConfig.status, 200);
+    assert.deepEqual(googleConfig.data.config, {
+      apiKey: 'emulator-public-api-key',
+      authDomain: 'demo-findit.firebaseapp.test',
+      projectId: 'demo-findit',
+      appId: '1:123456789:web:emulator'
+    });
+    const googleRequestWithoutToken = await request('/auth/google', { method: 'POST', body: {} });
+    assert.equal(googleRequestWithoutToken.status, 400);
+
+    const owner = await register('owner');
+    const firstClaimant = await register('claimant-one');
+    const secondClaimant = await register('claimant-two');
+
+    const duplicate = await request('/auth/register', {
+      method: 'POST',
+      body: { name: 'Duplicate', email: owner.email, password: 'a-private-test-password' }
+    });
+    assert.equal(duplicate.status, 409);
+
+    const login = await request('/auth/login', {
+      method: 'POST',
+      body: { email: owner.email, password: 'a-private-test-password' }
+    });
+    assert.equal(login.status, 200);
+    assert.equal('passwordHash' in login.data.user, false);
+    owner.token = login.data.token;
+    for (const claimant of [firstClaimant, secondClaimant]) {
+      const claimantLogin = await request('/auth/login', {
+        method: 'POST',
+        body: { email: claimant.email, password: 'a-private-test-password' }
+      });
+      assert.equal(claimantLogin.status, 200);
+      claimant.token = claimantLogin.data.token;
+    }
+    const badLogin = await request('/auth/login', {
+      method: 'POST',
+      body: { email: owner.email, password: 'wrong-password' }
+    });
+    assert.equal(badLogin.status, 401);
+
+    const invalidRecoveryEmail = await request('/auth/forgot-password', {
+      method: 'POST',
+      body: { email: 'not-an-email' }
+    });
+    assert.equal(invalidRecoveryEmail.status, 400);
+    const recoveryRequest = await request('/auth/forgot-password', {
+      method: 'POST',
+      body: { email: owner.email }
+    });
+    assert.equal(recoveryRequest.status, 200);
+    assert.match(recoveryRequest.data.message, /If that email is registered/);
+    const resetEmailIndex = smtp.messages.length - 1;
+    const resetToken = smtp.messages[resetEmailIndex].replace(/=\r?\n/g, '')
+      .match(/token=(?:3D)?([A-Za-z0-9_-]{43})/i)?.[1];
+    assert.ok(resetToken, 'The SMTP test server should receive a valid reset link.');
+    const storedReset = await db.collection('passwordResets').doc(owner.user.id).get();
+    assert.equal(storedReset.data().tokenHash, createHash('sha256').update(resetToken).digest('hex'));
+    assert.equal('token' in storedReset.data(), false);
+    assert.equal(storedReset.data().expiresAt - storedReset.data().createdAt, 30 * 60 * 1000);
+
+    const unknownRecoveryRequest = await request('/auth/forgot-password', {
+      method: 'POST',
+      body: { email: `unknown-${suffix}@example.edu` }
+    });
+    assert.equal(unknownRecoveryRequest.status, recoveryRequest.status);
+    assert.deepEqual(unknownRecoveryRequest.data, recoveryRequest.data);
+    assert.equal(smtp.messages.length, resetEmailIndex + 1);
+    let lastRecoveryLimit;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      lastRecoveryLimit = await request('/auth/forgot-password', {
+        method: 'POST',
+        body: { email: `unknown-${suffix}@example.edu` }
+      });
+    }
+    assert.equal(lastRecoveryLimit.status, 429);
+
+    const expiredToken = randomUUID().replace(/-/g, '').slice(0, 43).padEnd(43, 'x');
+    await db.collection('passwordResets').doc(`expired-${suffix}`).set({
+      userId: 'missing-user',
+      tokenHash: createHash('sha256').update(expiredToken).digest('hex'),
+      createdAt: Date.now() - 31 * 60 * 1000,
+      expiresAt: Date.now() - 1000,
+      used: false
+    });
+    const expiredReset = await request('/auth/reset-password', {
+      method: 'POST',
+      body: { token: expiredToken, password: 'new-private-password', confirmPassword: 'new-private-password' }
+    });
+    assert.equal(expiredReset.status, 400);
+    const invalidReset = await request('/auth/reset-password', {
+      method: 'POST',
+      body: { token: randomUUID().replace(/-/g, '').slice(0, 43).padEnd(43, 'x'), password: 'new-private-password', confirmPassword: 'new-private-password' }
+    });
+    assert.equal(invalidReset.status, 400);
+
+    const expiredVerificationCode = '123456';
+    const expiredVerificationEmail = `expired-verification-${suffix}@example.edu`;
+    const expiredVerificationId = createHash('sha256').update(expiredVerificationEmail).digest('hex');
+    extraVerificationIds.push(expiredVerificationId);
+    await db.collection('emailVerifications').doc(expiredVerificationId).set({
+      userId: expiredVerificationId,
+      codeHash: createHmac('sha256', process.env.JWT_SECRET)
+        .update(`${expiredVerificationEmail}:${expiredVerificationCode}`).digest('hex'),
+      createdAt: Date.now() - 11 * 60 * 1000,
+      expiresAt: Date.now() - 1000,
+      attempts: 0,
+      used: false
+    });
+    const expiredVerification = await request('/auth/verify-email', {
+      method: 'POST',
+      body: { email: expiredVerificationEmail, code: expiredVerificationCode }
+    });
+    assert.equal(expiredVerification.status, 400);
+    const invalidVerification = await request('/auth/verify-email', {
+      method: 'POST',
+      body: { email: expiredVerificationEmail, code: '000000' }
+    });
+    assert.equal(invalidVerification.status, 400);
+
+    const successfulReset = await request('/auth/reset-password', {
+      method: 'POST',
+      body: { token: resetToken, password: 'new-private-integration-password', confirmPassword: 'new-private-integration-password' }
+    });
+    assert.equal(successfulReset.status, 200);
+    assert.equal((await db.collection('passwordResets').doc(owner.user.id).get()).data().used, true);
+    const reusedReset = await request('/auth/reset-password', {
+      method: 'POST',
+      body: { token: resetToken, password: 'another-private-password', confirmPassword: 'another-private-password' }
+    });
+    assert.equal(reusedReset.status, 400);
+    const invalidatedSession = await request('/auth/me', { token: owner.token });
+    assert.equal(invalidatedSession.status, 401);
+    const newPasswordLogin = await request('/auth/login', {
+      method: 'POST',
+      body: { email: owner.email, password: 'new-private-integration-password' }
+    });
+    assert.equal(newPasswordLogin.status, 200);
+    owner.token = newPasswordLogin.data.token;
+    const oldPasswordLogin = await request('/auth/login', {
+      method: 'POST',
+      body: { email: owner.email, password: 'a-private-test-password' }
+    });
+    assert.equal(oldPasswordLogin.status, 401);
+
+    const roleEscalation = await request('/auth/me', {
+      method: 'PATCH',
+      token: owner.token,
+      body: { name: 'Updated Owner', role: 'admin' }
+    });
+    assert.equal(roleEscalation.status, 200);
+    assert.equal(roleEscalation.data.user.role, 'user');
+
+    const adminEmail = `admin-${suffix}@example.edu`;
+    const adminId = createHash('sha256').update(adminEmail).digest('hex');
+    const adminPassword = 'a-private-admin-test-password';
+    await db.collection('users').doc(adminId).set({
+      name: 'Test Administrator',
+      email: adminEmail,
+      passwordHash: await bcrypt.hash(adminPassword, 4),
+      role: 'admin',
+      active: true,
+      createdAt: new Date().toISOString()
+    });
+    createdUsers.push(adminId);
+    const adminLogin = await request('/auth/login', {
+      method: 'POST',
+      body: { email: adminEmail, password: adminPassword }
+    });
+    assert.equal(adminLogin.status, 200);
+    const adminToken = adminLogin.data.token;
+
+    const weakPassword = await request('/auth/register', {
+      method: 'POST',
+      body: { name: 'Weak Password', email: `weak-${suffix}@example.edu`, password: 'short' }
+    });
+    assert.equal(weakPassword.status, 400);
+
+    const lost = await createItem(owner.token, { name: 'Lost wallet', type: 'lost', verificationDetails: '' });
+    assert.equal(lost.status, 201);
+    const found = await createItem(owner.token);
+    assert.equal(found.status, 201);
+    assert.equal('verificationDetails' in found.data.item, false);
+    assert.equal('ownerId' in found.data.item, false);
+    const foundId = found.data.item.id;
+
+    const invalidDate = await createItem(owner.token, { date: '2026-02-31' });
+    assert.equal(invalidDate.status, 400);
+    const futureDate = new Date();
+    futureDate.setUTCDate(futureDate.getUTCDate() + 2);
+    const future = await createItem(owner.token, { date: futureDate.toISOString().slice(0, 10) });
+    assert.equal(future.status, 400);
+
+    const publicItem = await request(`/items/${foundId}`);
+    assert.equal(publicItem.status, 200);
+    assert.equal('verificationDetails' in publicItem.data.item, false);
+    assert.equal('ownerId' in publicItem.data.item, false);
+    const publicList = await request('/items?type=found');
+    assert.equal(publicList.status, 200);
+    assert.equal(publicList.data.items.some((item) => 'verificationDetails' in item), false);
+    const mine = await request('/items/mine', { token: owner.token });
+    assert.equal(mine.status, 200);
+    assert.equal(mine.data.items.some((item) => 'verificationDetails' in item), false);
+
+    const updated = await request(`/items/${lost.data.item.id}`, {
+      method: 'PUT',
+      token: owner.token,
+      body: {
+        name: 'Updated lost wallet',
+        category: 'Personal Belongings',
+        description: 'Brown wallet with a plain cover.',
+        date: found.data.item.date.slice(0, 10),
+        location: 'Test library',
+        type: 'lost'
+      }
+    });
+    assert.equal(updated.status, 200);
+    const forbiddenEdit = await request(`/items/${lost.data.item.id}`, {
+      method: 'PUT',
+      token: firstClaimant.token,
+      body: { name: 'Not owned' }
+    });
+    assert.equal(forbiddenEdit.status, 403);
+    const forbiddenPrivateEdit = await request(`/items/${foundId}`, {
+      method: 'PUT',
+      token: owner.token,
+      body: { verificationDetails: 'changed by owner' }
+    });
+    assert.equal(forbiddenPrivateEdit.status, 403);
+
+    const invalidItemDate = await createItem(owner.token, { date: '12/10/2026' });
+    assert.equal(invalidItemDate.status, 400);
+    const missingItem = await request('/items/not-a-real-item');
+    assert.equal(missingItem.status, 404);
+    const ownerClaim = await createClaim(owner.token, foundId, 'I can identify the unique mark on it.');
+    assert.equal(ownerClaim.status, 403);
+
+    const claimOne = await createClaim(firstClaimant.token, foundId, 'I can identify the unique mark on it.');
+    const claimTwo = await createClaim(secondClaimant.token, foundId, 'I can identify the unique mark on it.');
+    assert.equal(claimOne.status, 201);
+    assert.equal(claimTwo.status, 201);
+    const duplicateClaim = await createClaim(firstClaimant.token, foundId, 'I can identify the unique mark on it.');
+    assert.equal(duplicateClaim.status, 409);
+    const privateClaims = await request('/claims/mine', { token: firstClaimant.token });
+    assert.equal(privateClaims.status, 200);
+    assert.equal(privateClaims.data.claims.length, 1);
+    const forbiddenClaims = await request('/claims', { token: firstClaimant.token });
+    assert.equal(forbiddenClaims.status, 403);
+    const forbiddenAdmin = await request('/admin/overview', { token: firstClaimant.token });
+    assert.equal(forbiddenAdmin.status, 403);
+
+    const overview = await request('/admin/overview', { token: adminToken });
+    assert.equal(overview.status, 200);
+    assert.equal(overview.data.items.find((item) => item.id === foundId).verificationDetails, 'A small scratch inside the case.');
+    assert.equal(overview.data.users.every((user) => !('passwordHash' in user)), true);
+    assert.equal(Array.isArray(overview.data.stats.monthlyReports), true);
+    assert.equal(overview.data.stats.monthlyReports.length, 12);
+    const invalidFilter = await request('/admin/overview?from=2026-02-31', { token: adminToken });
+    assert.equal(invalidFilter.status, 400);
+
+    const claimApprovalResults = await Promise.all([
+      request(`/claims/${claimOne.data.claim.id}`, { method: 'PATCH', token: adminToken, body: { status: 'approved' } }),
+      request(`/claims/${claimTwo.data.claim.id}`, { method: 'PATCH', token: adminToken, body: { status: 'approved' } })
+    ]);
+    assert.deepEqual(claimApprovalResults.map((result) => result.status).sort(), [200, 409]);
+    const approved = claimApprovalResults.find((result) => result.status === 200).data.claim;
+    const rejectedApproval = claimApprovalResults.find((result) => result.status === 409);
+    assert.ok(rejectedApproval);
+
+    const approvedItem = await request(`/items/${foundId}`);
+    assert.equal(approvedItem.data.item.status, 'claim_approved');
+    const directReturn = await request(`/items/${foundId}/status`, {
+      method: 'PATCH',
+      token: adminToken,
+      body: { status: 'returned' }
+    });
+    assert.equal(directReturn.status, 409);
+    const editApprovedItem = await request(`/items/${foundId}`, {
+      method: 'PUT',
+      token: owner.token,
+      body: {
+        name: 'Edit after approval',
+        category: 'Electronics',
+        description: 'This report is locked.',
+        date: found.data.item.date.slice(0, 10),
+        location: 'Test library',
+        type: 'found'
+      }
+    });
+    assert.equal(editApprovedItem.status, 409);
+    const deleteApprovedItem = await request(`/items/${foundId}`, { method: 'DELETE', token: owner.token });
+    assert.equal(deleteApprovedItem.status, 409);
+    const blockedNewClaim = await createClaim(secondClaimant.token, foundId, 'I can identify the unique mark on it.');
+    assert.equal(blockedNewClaim.status, 409);
+
+    const returned = await request(`/claims/${approved.id}`, {
+      method: 'PATCH',
+      token: adminToken,
+      body: { status: 'returned' }
+    });
+    assert.equal(returned.status, 200);
+    assert.equal(returned.data.claim.status, 'returned');
+    assert.deepEqual(returned.data.claim.statusHistory.map((entry) => entry.status), ['submitted', 'pending', 'approved', 'returned']);
+    const returnedItem = await request(`/items/${foundId}`);
+    assert.equal(returnedItem.data.item.status, 'returned');
+
+    const losingClaimId = approved.id === claimOne.data.claim.id ? claimTwo.data.claim.id : claimOne.data.claim.id;
+    const rejected = await request(`/claims/${losingClaimId}`, {
+      method: 'PATCH',
+      token: adminToken,
+      body: { status: 'rejected' }
+    });
+    assert.equal(rejected.status, 200);
+    const invalidTransition = await request(`/claims/${losingClaimId}`, {
+      method: 'PATCH',
+      token: adminToken,
+      body: { status: 'approved' }
+    });
+    assert.equal(invalidTransition.status, 409);
+
+    const noToken = await request('/items/upload', { method: 'POST' });
+    assert.equal(noToken.status, 401);
+    const mismatchForm = new FormData();
+    mismatchForm.append('image', new Blob(['not an image'], { type: 'image/jpeg' }), 'fake.jpg');
+    const invalidUpload = await request('/items/upload', { method: 'POST', token: owner.token, form: mismatchForm });
+    assert.equal(invalidUpload.status, 400);
+    const imageForm = new FormData();
+    imageForm.append('image', new Blob([Uint8Array.from([0xff, 0xd8, 0xff, 0x00])], { type: 'image/jpeg' }), 'test.jpg');
+    const disabledUpload = await request('/items/upload', { method: 'POST', token: owner.token, form: imageForm });
+    assert.equal(disabledUpload.status, 503);
+    const largeForm = new FormData();
+    largeForm.append('image', new Blob([Buffer.alloc(5 * 1024 * 1024 + 1)], { type: 'image/png' }), 'large.png');
+    const oversizedUpload = await request('/items/upload', { method: 'POST', token: owner.token, form: largeForm });
+    assert.equal(oversizedUpload.status, 413);
+
+    const deleted = await request(`/items/${lost.data.item.id}`, { method: 'DELETE', token: owner.token });
+    assert.equal(deleted.status, 204);
+    const deletedItem = await request(`/items/${lost.data.item.id}`);
+    assert.equal(deletedItem.status, 404);
+
+    const registrationRateLimited = await request('/auth/register', {
+      method: 'POST',
+      body: { name: 'Rate Limited', email: `limited-${suffix}@example.edu`, password: 'a-private-test-password' }
+    });
+    assert.equal(registrationRateLimited.status, 429);
+
+    let lastLogin;
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      lastLogin = await request('/auth/login', {
+        method: 'POST',
+        body: { email: owner.email, password: 'invalid-password' }
+      });
+    }
+    assert.equal(lastLogin.status, 429);
+  } finally {
+    const batch = db.batch();
+    for (const id of createdClaims) batch.delete(db.collection('claims').doc(id));
+    for (const id of createdItems) batch.delete(db.collection('items').doc(id));
+    for (const id of createdUsers) batch.delete(db.collection('users').doc(id));
+    for (const id of [...createdUsers, ...extraVerificationIds]) batch.delete(db.collection('emailVerifications').doc(id));
+    for (const id of [`expired-${suffix}`, ...createdUsers]) batch.delete(db.collection('passwordResets').doc(id));
+    await batch.commit();
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    await smtp.close();
+  }
+});

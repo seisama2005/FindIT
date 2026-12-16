@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#183153">
+    <meta name="description" content="FindIT helps DOrSU students and personnel report, browse, and claim lost and found belongings.">
+    <title>FindIT | DOrSU Campus Lost and Found</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/src/css/style.css?v=2">
+    <link rel="stylesheet" href="/src/css/dashboard.css?v=2">
+    <script type="module" src="/src/js/controller.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#app">Skip to content</a>
+    <header class="site-header">
+      <a class="brand" href="#/home" aria-label="FindIT home">
+        <svg class="brand-mark" viewBox="0 0 42 42" role="img" aria-label="FindIT location pin and magnifying glass logo">
+          <path d="M20.9 3.5c-8 0-14.4 6.4-14.4 14.4 0 10.1 14.4 20.6 14.4 20.6s14.4-10.5 14.4-20.6c0-8-6.4-14.4-14.4-14.4Z" fill="#2A9D8F"/>
+          <circle cx="19.8" cy="17.4" r="6.2" fill="none" stroke="#fff" stroke-width="2.7"/>
+          <path d="m24.2 22 5.2 5.2" fill="none" stroke="#fff" stroke-linecap="round" stroke-width="2.7"/>
+        </svg>
+        <span>Find<span class="brand-accent">IT</span><small>DOrSU Lost &amp; Found</small></span>
+      </a>
+      <button class="menu-toggle" id="menu-toggle" aria-label="Open navigation menu" aria-expanded="false">
+        <span></span><span></span><span></span>
+      </button>
+      <nav class="main-nav" id="main-nav" aria-label="Main navigation">
+        <a href="#/home">Home</a>
+        <a href="#/browse">Browse Items</a>
+        <a href="#/how-it-works">How It Works</a>
+        <span id="account-nav" class="account-nav">
+          <a href="#/login">Login</a>
+          <a href="#/register" class="nav-register">Register</a>
+        </span>
+        <a class="button button-primary nav-report" href="#/report">Report an Item <span aria-hidden="true">+</span></a>
+      </nav>
+    </header>
+    <main id="app" tabindex="-1">
+      <div class="page-loading" role="status"><span class="spinner"></span><span>Loading FindIT…</span></div>
+    </main>
+    <footer class="site-footer">
+      <div class="footer-inner">
+        <div class="footer-about">
+          <a class="brand brand-footer" href="#/home">
+            <svg class="brand-mark" viewBox="0 0 42 42" aria-hidden="true">
+              <path d="M20.9 3.5c-8 0-14.4 6.4-14.4 14.4 0 10.1 14.4 20.6 14.4 20.6s14.4-10.5 14.4-20.6c0-8-6.4-14.4-14.4-14.4Z" fill="#2A9D8F"/>
+              <circle cx="19.8" cy="17.4" r="6.2" fill="none" stroke="#fff" stroke-width="2.7"/>
+              <path d="m24.2 22 5.2 5.2" fill="none" stroke="#fff" stroke-linecap="round" stroke-width="2.7"/>
+            </svg>
+            <span>Find<span class="brand-accent">IT</span><small>DOrSU Lost &amp; Found</small></span>
+          </a>
+          <p>A campus community helping belongings find their way home.</p>
+        </div>
+        <div class="footer-links">
+          <h2>Explore</h2>
+          <a href="#/browse">Browse items</a>
+          <a href="#/how-it-works">How it works</a>
+          <a href="#/report">Report an item</a>
+        </div>
+        <div class="footer-contact">
+          <h2>Contact</h2>
+          <p>DOrSU campus support</p>
+          <a href="mailto:findit-support@example.edu">findit-support@example.edu</a>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>FindIT · Davao Oriental State University</span>
+        <span>Campus property, community care.</span>
+      </div>
+    </footer>
+    <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+  </body>
+</html>

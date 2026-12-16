@@ -1,0 +1,201 @@
+import View from './View.js';
+import { escapeHTML, formatDate, getReferenceLabel, formatStatus } from '../logic/itemLogic.js';
+import { imageSource } from './domHelpers.js';
+
+const userTabs = [
+  ['overview', 'Overview'], ['lost', 'My Lost Items'], ['found', 'My Found Items'],
+  ['claims', 'My Claims'], ['settings', 'Account Settings']
+];
+const adminTabs = [
+  ['overview', 'Overview'], ['lost', 'Manage Lost Items'], ['found', 'Manage Found Items'],
+  ['claims', 'Manage Claims'], ['users', 'Manage Users'], ['activity', 'Reports & Activity']
+];
+
+function badge(value) {
+  return `<span class="status-badge ${escapeHTML(value || 'active')}">${escapeHTML(formatStatus(value || 'active'))}</span>`;
+}
+
+function itemTable(items, admin = false) {
+  if (!items.length) return '<div class="dashboard-empty">No reports to show.</div>';
+  return `<div class="table-wrap"><table class="data-table"><thead><tr><th>Item</th><th>Reference</th><th>Location</th><th>Date</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+    ${items.map((item) => `<tr data-search="${escapeHTML(`${item.name} ${item.category} ${item.location} ${getReferenceLabel(item)}`.toLowerCase())}" data-status="${escapeHTML(item.status || 'active')}">
+      <td><strong>${escapeHTML(item.name)}</strong><br><small>${escapeHTML(item.category)}</small>${admin && item.verificationDetails ? `<br><small class="verification-details"><strong>Private verification details:</strong> ${escapeHTML(item.verificationDetails)}</small>` : ''}</td>
+      <td>${escapeHTML(getReferenceLabel(item))}</td><td>${escapeHTML(item.location)}</td><td>${formatDate(item.date || item.createdAt)}</td><td>${badge(item.status)}</td>
+      <td><div class="table-actions">
+        <a class="button button-outline" href="#/item/${encodeURIComponent(item.id)}">View</a>
+        ${item.status === 'active' ? `<a class="button button-outline" href="#/report/edit/${encodeURIComponent(item.id)}">Edit</a>` : ''}
+        ${admin && item.status === 'active' ? `<button class="button button-outline" data-action="return-item" data-id="${escapeHTML(item.id)}">Returned</button>` : ''}
+        ${item.status === 'active' ? `<button class="button button-outline" data-action="delete-item" data-id="${escapeHTML(item.id)}">Remove</button>` : ''}
+      </div></td>
+    </tr>`).join('')}
+  </tbody></table></div>`;
+}
+
+function claimsTable(claims, admin = false, users = [], items = []) {
+  if (!claims.length) return '<div class="dashboard-empty">No claims to show.</div>';
+  const userById = new Map(users.map((user) => [user.id, user]));
+  const itemById = new Map(items.map((item) => [item.id, item]));
+  return `<div class="table-wrap"><table class="data-table"><thead><tr><th>Item</th>${admin ? '<th>Claimant</th>' : ''}<th>Submitted</th><th>Status</th><th>${admin ? 'Review' : 'Details'}</th></tr></thead><tbody>
+    ${claims.map((claim) => `<tr data-search="${escapeHTML(`${claim.itemName || ''} ${claim.explanation || ''} ${userById.get(claim.userId)?.name || ''} ${userById.get(claim.userId)?.email || ''}`.toLowerCase())}" data-status="${escapeHTML(claim.status || '')}">
+      <td><strong>${escapeHTML(claim.itemName || 'Found item')}</strong>${admin ? `<br><small>${escapeHTML(claim.explanation || '')}</small>${claim.details ? `<br><small><strong>Claim details:</strong> ${escapeHTML(claim.details)}</small>` : ''}${itemById.get(claim.itemId)?.verificationDetails ? `<br><small class="verification-details"><strong>Private verification details:</strong> ${escapeHTML(itemById.get(claim.itemId).verificationDetails)}</small>` : ''}${claim.imageUrl ? `<br><a href="${escapeHTML(imageSource(claim.imageUrl))}" target="_blank" rel="noopener noreferrer">Supporting photograph</a>` : ''}` : ''}</td>
+      ${admin ? `<td>${escapeHTML(userById.get(claim.userId)?.name || 'Campus user')}<br><small>${escapeHTML(userById.get(claim.userId)?.email || '')}</small></td>` : ''}
+      <td>${formatDate(claim.createdAt)}</td><td>${badge(claim.status)}</td>
+      <td>${admin && claim.status === 'pending' ? `<div class="table-actions"><button class="button button-primary" data-action="claim-status" data-status="approved" data-id="${escapeHTML(claim.id)}">Approve</button><button class="button button-outline" data-action="claim-status" data-status="rejected" data-id="${escapeHTML(claim.id)}">Reject</button></div>` : admin && claim.status === 'approved' ? `<button class="button button-primary button-small" data-action="claim-status" data-status="returned" data-id="${escapeHTML(claim.id)}">Mark returned</button>` : `<span class="privacy-note">Private claim</span>`}</td>
+    </tr>`).join('')}
+  </tbody></table></div>`;
+}
+
+function claimTimeline(claims) {
+  if (!claims.length) return '<div class="dashboard-empty">No claims to show.</div>';
+  const labels = {
+    submitted: 'Claim submitted',
+    pending: 'Pending administrator review',
+    approved: 'Approved',
+    rejected: 'Rejected',
+    returned: 'Returned'
+  };
+  return `<div class="claim-timeline">${claims.map((claim) => {
+    const history = Array.isArray(claim.statusHistory) && claim.statusHistory.length
+      ? claim.statusHistory
+      : [
+          { status: 'submitted', at: claim.createdAt },
+          { status: 'pending', at: claim.createdAt },
+          ...(claim.status !== 'pending' ? [{ status: claim.status, at: claim.updatedAt }] : [])
+        ];
+    const reference = claim.itemReference || getReferenceLabel({ id: claim.itemId });
+    return `<article class="claim-timeline-card">
+      <div class="claim-timeline-heading"><div><h3>${escapeHTML(claim.itemName || 'Found item')}</h3><span class="privacy-note">Reference ${escapeHTML(reference)}</span></div>${badge(claim.status)}</div>
+      <p class="claim-timeline-meta">Submitted ${formatDate(claim.createdAt, { hour: 'numeric', minute: '2-digit' })} · Last updated ${formatDate(claim.updatedAt, { hour: 'numeric', minute: '2-digit' })}</p>
+      <ol>${history.map((entry) => `<li class="${entry.status === claim.status ? 'current' : ''}"><span>${escapeHTML(labels[entry.status] || entry.status)}</span><time>${formatDate(entry.at, { hour: 'numeric', minute: '2-digit' })}</time></li>`).join('')}</ol>
+    </article>`;
+  }).join('')}</div>`;
+}
+
+function statsCards(stats) {
+  return `<div class="stat-grid">${stats.map(([label, value]) => `<article class="stat-card"><span>${escapeHTML(label)}</span><strong>${escapeHTML(value)}</strong></article>`).join('')}</div>`;
+}
+
+function chartPanel(title, rows, labelKey, countKey, formatLabel = (value) => value) {
+  const maximum = Math.max(1, ...rows.map((row) => Number(row[countKey]) || 0));
+  return `<section class="dashboard-panel chart-panel"><h2>${escapeHTML(title)}</h2><div class="chart-rows" role="list">${rows.map((row) => {
+    const count = Number(row[countKey]) || 0;
+    return `<div class="chart-row" role="listitem"><span>${escapeHTML(formatLabel(row[labelKey]))}</span><div class="chart-track" aria-hidden="true"><span style="width:${Math.round((count / maximum) * 100)}%"></span></div><strong>${count}</strong></div>`;
+  }).join('')}</div></section>`;
+}
+
+export default class DashboardView extends View {
+  renderDashboard({ user, admin = false, tab = 'overview', items = [], claims = [], adminData = null, filters = {}, message = '' }) {
+    const tabs = admin ? adminTabs : userTabs;
+    const displayItems = adminData?.items || items;
+    const displayClaims = adminData?.claims || claims;
+    const displayUsers = adminData?.users || [];
+    let panel = '';
+    let title = tabs.find(([key]) => key === tab)?.[1] || 'Overview';
+
+    if (admin) {
+      const stats = adminData?.stats || {};
+      if (tab === 'overview') {
+        panel = `<form class="dashboard-panel dashboard-toolbar overview-filters" id="admin-overview-filters">
+            <label>From <input name="from" type="date" value="${escapeHTML(filters.from || '')}"></label>
+            <label>To <input name="to" type="date" value="${escapeHTML(filters.to || '')}"></label>
+            <label>Item status <select name="itemStatus"><option value="">All statuses</option>${[['active', 'Active'], ['claim_approved', 'Claim approved'], ['returned', 'Returned'], ['removed', 'Removed']].map(([value, label]) => `<option value="${value}" ${filters.itemStatus === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+            <label>Claim status <select name="claimStatus"><option value="">All statuses</option>${['pending', 'approved', 'rejected', 'returned'].map((value) => `<option value="${value}" ${filters.claimStatus === value ? 'selected' : ''}>${value}</option>`).join('')}</select></label>
+            <button class="button button-primary button-small" type="submit">Apply filters</button>
+            <a class="button button-outline button-small" href="#/admin">Clear filters</a>
+          </form>
+          ${statsCards([['Total lost reports', stats.lost || 0], ['Total found reports', stats.found || 0], ['Pending claims', stats.pendingClaims || 0], ['Approved claims', stats.approvedClaims || 0], ['Returned items', stats.returned || 0], ['Registered users', stats.users || 0]])}
+          <div class="admin-chart-grid">
+            ${chartPanel('Lost versus found reports', [{ label: 'Lost', count: stats.lost || 0 }, { label: 'Found', count: stats.found || 0 }], 'label', 'count')}
+            ${chartPanel('Monthly reports', stats.monthlyReports || [], 'month', 'count')}
+            ${chartPanel('Claims by status', stats.claimStatuses || [], 'status', 'count')}
+            ${chartPanel('Returned items by month', stats.monthlyReturned || [], 'month', 'count')}
+          </div>
+          <section class="dashboard-panel"><h2>Recent reports</h2>${itemTable(displayItems.slice().sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, 6), true)}</section>
+          <section class="dashboard-panel"><h2>Claims requiring review</h2>${claimsTable(displayClaims.filter((claim) => claim.status === 'pending'), true, displayUsers, displayItems)}</section>`;
+      } else if (tab === 'lost' || tab === 'found') {
+        panel = `<section class="dashboard-panel"><div class="dashboard-toolbar"><input class="search-input" id="admin-item-search" type="search" placeholder="Search reports" aria-label="Search reports"><select id="admin-item-status" aria-label="Filter by status"><option value="">All statuses</option><option>active</option><option>claim_approved</option><option>returned</option><option>removed</option></select></div><div id="admin-item-results">${itemTable(displayItems.filter((item) => item.type === tab), true)}</div></section>`;
+      } else if (tab === 'claims') {
+        panel = `<section class="dashboard-panel"><div class="dashboard-toolbar"><input class="search-input" id="admin-claim-search" type="search" placeholder="Search item or claimant" aria-label="Search claims"><select id="admin-claim-status" aria-label="Filter by claim status"><option value="">All statuses</option><option>pending</option><option>approved</option><option>rejected</option><option>returned</option></select></div><div id="admin-claim-results">${claimsTable(displayClaims, true, displayUsers, displayItems)}</div></section>`;
+      } else if (tab === 'users') {
+        panel = `<section class="dashboard-panel"><div class="dashboard-toolbar"><input class="search-input" id="admin-user-search" type="search" placeholder="Search users" aria-label="Search users"></div><div class="table-wrap"><table class="data-table"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Created</th><th>Account</th><th>Action</th></tr></thead><tbody>${displayUsers.map((entry) => `<tr data-search="${escapeHTML(`${entry.name} ${entry.email} ${entry.role}`.toLowerCase())}"><td>${escapeHTML(entry.name)}</td><td>${escapeHTML(entry.email)}</td><td>${escapeHTML(entry.role)}</td><td>${formatDate(entry.createdAt)}</td><td>${entry.active === false ? 'Inactive' : 'Active'}</td><td>${entry.role !== 'admin' ? `<button class="button button-outline button-small" data-action="toggle-user" data-id="${escapeHTML(entry.id)}" data-active="${entry.active === false ? 'true' : 'false'}">${entry.active === false ? 'Reactivate' : 'Deactivate'}</button>` : '—'}</td></tr>`).join('')}</tbody></table></div></section>`;
+      } else {
+        const activity = [
+          ...displayItems.map((item) => ({ label: `${item.type === 'lost' ? 'Lost report' : 'Found report'}: ${item.name}`, date: item.createdAt })),
+          ...displayClaims.map((claim) => ({ label: `Claim ${claim.status}: ${claim.itemName}`, date: claim.createdAt }))
+        ].sort((a, b) => Date.parse(b.date) - Date.parse(a.date)).slice(0, 20);
+        panel = `<section class="dashboard-panel"><h2>Recent system activity</h2>${activity.length ? `<div class="activity-list">${activity.map((entry) => `<div class="activity-row"><span>${escapeHTML(entry.label)}</span><time>${formatDate(entry.date, { hour: 'numeric', minute: '2-digit' })}</time></div>`).join('')}</div>` : '<div class="dashboard-empty">No activity recorded yet.</div>'}</section>
+          <section class="dashboard-panel"><h2>All lost reports</h2>${itemTable(displayItems.filter((item) => item.type === 'lost'), true)}</section>
+          <section class="dashboard-panel"><h2>All found reports</h2>${itemTable(displayItems.filter((item) => item.type === 'found'), true)}</section>`;
+      }
+    } else {
+      const lost = items.filter((item) => item.type === 'lost');
+      const found = items.filter((item) => item.type === 'found');
+      const active = items.filter((item) => item.status === 'active').length;
+      const pending = claims.filter((claim) => claim.status === 'pending').length;
+      const returned = items.filter((item) => item.status === 'returned').length;
+      if (tab === 'overview') {
+        panel = `${statsCards([['Total reports', items.length], ['Active listings', active], ['Pending claims', pending], ['Resolved items', returned]])}
+          <section class="dashboard-panel"><div class="section-topline"><h2>My recent reports</h2><a class="button button-primary button-small" href="#/report">+ Report an item</a></div>${itemTable(items.slice(0, 5))}</section>`;
+      } else if (tab === 'lost' || tab === 'found') {
+        panel = `<section class="dashboard-panel"><div class="section-topline"><h2>${tab === 'lost' ? 'My lost items' : 'My found items'}</h2><a class="button button-primary button-small" href="#/report?type=${tab}">+ New report</a></div>${itemTable(tab === 'lost' ? lost : found)}</section>`;
+      } else if (tab === 'claims') {
+        panel = `<section class="dashboard-panel"><h2>My submitted claims</h2>${claimTimeline(claims)}</section>`;
+      } else {
+        panel = `<section class="dashboard-panel"><h2>Account details</h2><form class="settings-form" id="profile-form"><div class="form-field"><label for="profile-name">Full name</label><input id="profile-name" name="name" value="${escapeHTML(user.name)}" required minlength="2"><span class="field-error" data-error-for="name"></span></div><div class="form-field"><label for="profile-email">Email address</label><input id="profile-email" value="${escapeHTML(user.email)}" disabled></div><div class="form-message" id="profile-message" hidden></div><button class="button button-primary" type="submit">Save account settings</button></form></section>`;
+      }
+    }
+
+    this.render(`
+      <section class="dashboard-page"><div class="container dashboard-layout">
+        <aside class="dashboard-sidebar">
+          <div class="dashboard-user"><span class="avatar" aria-hidden="true">${escapeHTML((user.name || 'U').slice(0, 1).toUpperCase())}</span><div><strong>${escapeHTML(user.name)}</strong><small>${admin ? 'Administrator' : 'DOrSU member'}</small></div></div>
+          <nav class="dashboard-nav" aria-label="${admin ? 'Administrator' : 'User'} dashboard">
+            ${tabs.map(([key, label]) => `<button type="button" class="${tab === key ? 'active' : ''}" data-tab="${key}">${escapeHTML(label)}</button>`).join('')}
+            <button type="button" data-action="logout">Log out</button>
+          </nav>
+        </aside>
+        <div class="dashboard-content">
+          <header class="dashboard-heading"><div><p class="eyebrow">${admin ? 'FindIT administration' : 'Your FindIT account'}</p><h1>${escapeHTML(title)}</h1><p>${admin ? 'Review campus listings, claims, and user accounts.' : `Welcome, ${escapeHTML(user.name)}.`}</p></div></header>
+          ${message ? `<div class="error-panel" role="alert"><p>${escapeHTML(message)}</p></div>` : ''}
+          ${panel}
+        </div>
+      </div></section>`);
+  }
+
+  addHandlerNavigation(handler) {
+    this.app.querySelectorAll('[data-tab]').forEach((button) => button.addEventListener('click', () => handler(button.dataset.tab)));
+  }
+
+  addHandlerActions(handler) {
+    this.app.querySelectorAll('[data-action]').forEach((button) => button.addEventListener('click', () => handler(button.dataset.action, button.dataset)));
+  }
+
+  addHandlerProfile(handler) {
+    this.app.querySelector('#profile-form')?.addEventListener('submit', (event) => {
+      event.preventDefault();
+      handler(Object.fromEntries(new FormData(event.currentTarget).entries()));
+    });
+  }
+
+  addHandlerAdminOverviewFilters(handler) {
+    this.app.querySelector('#admin-overview-filters')?.addEventListener('submit', (event) => {
+      event.preventDefault();
+      handler(Object.fromEntries(new FormData(event.currentTarget).entries()));
+    });
+  }
+
+  addHandlerAdminFilters(handler) {
+    const filterRows = () => {
+      const search = this.app.querySelector('#admin-item-search, #admin-claim-search, #admin-user-search')?.value.trim().toLowerCase() || '';
+      const status = this.app.querySelector('#admin-item-status, #admin-claim-status')?.value || '';
+      this.app.querySelectorAll('tbody tr[data-search]').forEach((row) => {
+        row.hidden = !row.dataset.search.includes(search) || Boolean(status && row.dataset.status !== status);
+      });
+      handler();
+    };
+    ['#admin-item-search', '#admin-item-status', '#admin-claim-search', '#admin-claim-status', '#admin-user-search'].forEach((selector) => {
+      this.app.querySelector(selector)?.addEventListener('input', filterRows);
+      this.app.querySelector(selector)?.addEventListener('change', filterRows);
+    });
+  }
+}

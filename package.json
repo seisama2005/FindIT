@@ -1,0 +1,27 @@
+{
+  "name": "findit-campus-lost-and-found",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server/server.js",
+    "dev": "node --watch server/server.js",
+    "seed": "node scripts/seed.js",
+    "check:firebase": "node scripts/check-firebase.js",
+    "test:emulator": "npx --yes firebase-tools@15.40.0 emulators:exec --project demo-findit --only firestore \"node --test tests/emulator.integration.js\"",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "bcrypt": "^6.0.0",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "express-rate-limit": "^8.7.6",
+    "firebase-admin": "^14.6.0",
+    "jsonwebtoken": "^9.0.2",
+    "multer": "^2.5.0",
+    "nodemailer": "^10.6.7"
+  }
+}

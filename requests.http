@@ -1,0 +1,226 @@
+@baseUrl = http://localhost:3000/api
+@token = replace-with-jwt
+@itemId = replace-with-item-id
+@claimId = replace-with-claim-id
+@userId = replace-with-user-id
+@otherUsersItemId = replace-with-item-id-owned-by-another-user
+
+### Health
+GET {{baseUrl}}/health
+
+### Public browse (supports q, type, category, location, status, sort, page, limit)
+GET {{baseUrl}}/items?type=found&sort=newest&page=1&limit=9
+
+### Item detail
+GET {{baseUrl}}/items/{{itemId}}
+
+### Register a user
+# Requires configured SMTP delivery. Registration does not return a JWT until email verification.
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "name": "Campus Student",
+  "email": "student@example.edu",
+  "password": "secure-example-password"
+}
+
+### Resend email verification (generic response; does not reveal account existence)
+POST {{baseUrl}}/auth/resend-verification
+Content-Type: application/json
+
+{
+  "email": "student@example.edu"
+}
+
+### Verify email (replace with the address and six-digit code from the email)
+POST {{baseUrl}}/auth/verify-email
+Content-Type: application/json
+
+{
+  "email": "student@example.edu",
+  "code": "123456"
+}
+
+### Login
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "student@example.edu",
+  "password": "secure-example-password"
+}
+
+### Request password recovery (configure SMTP_* and APP_BASE_URL in .env)
+POST {{baseUrl}}/auth/forgot-password
+Content-Type: application/json
+
+{
+  "email": "student@example.edu"
+}
+
+### Complete password recovery (replace token with the one from the email)
+POST {{baseUrl}}/auth/reset-password
+Content-Type: application/json
+
+{
+  "token": "replace-with-the-43-character-reset-token",
+  "password": "new-secure-example-password",
+  "confirmPassword": "new-secure-example-password"
+}
+
+### Current user
+GET {{baseUrl}}/auth/me
+Authorization: Bearer {{token}}
+
+### Update current user's profile
+PATCH {{baseUrl}}/auth/me
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "Campus Student"
+}
+
+### My reports
+GET {{baseUrl}}/items/mine
+Authorization: Bearer {{token}}
+
+### Create a lost report (requires token)
+POST {{baseUrl}}/items
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "Blue water bottle",
+  "category": "Personal Belongings",
+  "description": "A blue reusable bottle with a silver lid.",
+  "date": "2026-12-10",
+  "location": "Science Building",
+  "type": "lost"
+}
+
+### Upload item photograph (replace the placeholder with a real image; valid files return 503 while Firebase Storage is disabled on Spark)
+POST {{baseUrl}}/items/upload
+Authorization: Bearer {{token}}
+Content-Type: multipart/form-data; boundary=FindITBoundary
+
+--FindITBoundary
+Content-Disposition: form-data; name="image"; filename="item.jpg"
+Content-Type: image/jpeg
+
+< ./path/to/item.jpg
+--FindITBoundary--
+
+### Update report (owner/admin only)
+PUT {{baseUrl}}/items/{{itemId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "Updated blue water bottle",
+  "category": "Personal Belongings",
+  "description": "A blue reusable bottle with a silver lid.",
+  "date": "2026-12-10",
+  "location": "Science Building",
+  "type": "lost"
+}
+
+### Create a found report with private administrator-only verification details
+POST {{baseUrl}}/items
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "Blue wireless headphones",
+  "category": "Electronics",
+  "description": "Blue over-ear headphones in a dark case.",
+  "date": "2026-12-10",
+  "location": "Learning Resource Center",
+  "type": "found",
+  "verificationDetails": "Small scratch inside the right ear cup."
+}
+
+### Delete report (owner/admin only)
+DELETE {{baseUrl}}/items/{{itemId}}
+Authorization: Bearer {{token}}
+
+### Submit claim
+POST {{baseUrl}}/claims
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "itemId": "{{itemId}}",
+  "explanation": "I lost this at the library and can identify the sticker on its case.",
+  "details": "Blue star sticker on the inside."
+}
+
+### My claims
+GET {{baseUrl}}/claims/mine
+Authorization: Bearer {{token}}
+
+### Admin overview
+GET {{baseUrl}}/admin/overview
+Authorization: Bearer {{token}}
+
+### All claims (admin only)
+GET {{baseUrl}}/claims
+Authorization: Bearer {{token}}
+
+### Approve/reject/mark returned claim (admin only; approval and return update claim/item transactionally)
+PATCH {{baseUrl}}/claims/{{claimId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "status": "approved"
+}
+
+### Mark an unclaimed active item returned (admin only; approved claims must be returned through the claim endpoint)
+PATCH {{baseUrl}}/items/{{itemId}}/status
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "status": "returned"
+}
+
+### Activate/deactivate a user (admin only)
+PATCH {{baseUrl}}/admin/users/{{userId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "active": false
+}
+
+### Expected 400: invalid item
+POST {{baseUrl}}/items
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": ""
+}
+
+### Expected 401: protected endpoint without token
+POST {{baseUrl}}/items
+Content-Type: application/json
+
+{}
+
+### Expected 401: access private reports without token
+GET {{baseUrl}}/items/mine
+
+### Expected 403: edit a report owned by another user (use their ID)
+PUT {{baseUrl}}/items/{{otherUsersItemId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "Not my report"
+}
+
+### Expected 404: nonexistent item
+GET {{baseUrl}}/items/not-a-real-item-id
