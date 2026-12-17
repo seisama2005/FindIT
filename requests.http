@@ -1,6 +1,7 @@
 @baseUrl = http://localhost:3000/api
 @token = replace-with-jwt
 @adminToken = replace-with-admin-jwt
+@cronSecret = replace-with-cron-secret
 @itemId = replace-with-item-id
 @claimId = replace-with-claim-id
 @userId = replace-with-user-id
@@ -11,6 +12,17 @@ GET {{baseUrl}}/health
 
 ### Google sign-in configuration (requires Firebase Web App values)
 GET {{baseUrl}}/auth/google-config
+
+### Authorized Cloudinary cleanup (cron secret)
+GET {{baseUrl}}/maintenance/cloudinary-cleanup
+Authorization: Bearer {{cronSecret}}
+
+### Unauthorized Cloudinary cleanup test
+GET {{baseUrl}}/maintenance/cloudinary-cleanup
+
+### Invalid-secret Cloudinary cleanup test
+GET {{baseUrl}}/maintenance/cloudinary-cleanup
+Authorization: Bearer invalid-cron-secret
 
 ### Public browse (supports q, type, category, location, status, sort, page, limit)
 GET {{baseUrl}}/items?type=found&sort=newest&page=1&limit=9
@@ -77,6 +89,13 @@ Content-Type: application/json
 GET {{baseUrl}}/auth/me
 Authorization: Bearer {{token}}
 
+### Authenticated user directory
+GET {{baseUrl}}/auth/directory
+Authorization: Bearer {{token}}
+
+### Unauthorized user directory test
+GET {{baseUrl}}/auth/directory
+
 ### Update current user's profile
 PATCH {{baseUrl}}/auth/me
 Authorization: Bearer {{token}}
@@ -142,7 +161,7 @@ Content-Type: application/json
   "type": "lost"
 }
 
-### Create a found report with private administrator-only verification details
+### Create a found report with private finder-only verification details
 POST {{baseUrl}}/items
 Authorization: Bearer {{token}}
 Content-Type: application/json
@@ -178,13 +197,13 @@ Authorization: Bearer {{token}}
 
 ### Admin overview
 GET {{baseUrl}}/admin/overview
-Authorization: Bearer {{token}}
+Authorization: Bearer {{adminToken}}
 
 ### All claims (admin only)
 GET {{baseUrl}}/claims
-Authorization: Bearer {{token}}
+Authorization: Bearer {{adminToken}}
 
-### Approve/reject/mark returned claim (admin only; approval and return update claim/item transactionally)
+### Approve a pending claim (found-item owner/finder)
 PATCH {{baseUrl}}/claims/{{claimId}}
 Authorization: Bearer {{token}}
 Content-Type: application/json
@@ -193,9 +212,27 @@ Content-Type: application/json
   "status": "approved"
 }
 
+### Reject a pending claim (found-item owner/finder)
+PATCH {{baseUrl}}/claims/{{claimId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "status": "rejected"
+}
+
+### Mark an approved claim returned (administrator)
+PATCH {{baseUrl}}/claims/{{claimId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "status": "returned"
+}
+
 ### Mark an unclaimed active item returned (admin only; approved claims must be returned through the claim endpoint)
 PATCH {{baseUrl}}/items/{{itemId}}/status
-Authorization: Bearer {{token}}
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 
 {
@@ -369,9 +406,9 @@ GET {{baseUrl}}/claims/mine
 GET {{baseUrl}}/claims
 Authorization: Bearer {{token}}
 
-### Expected 400: unsupported claim status (administrator)
+### Expected 400: unsupported claim status (owner/finder or administrator)
 PATCH {{baseUrl}}/claims/{{claimId}}
-Authorization: Bearer {{adminToken}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
