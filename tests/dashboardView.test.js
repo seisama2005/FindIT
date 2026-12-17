@@ -149,7 +149,7 @@ test('user dashboard separates received claims and pending notifications', () =>
     items: [{ id: 'found-1', type: 'found', name: 'Black wallet', status: 'active' }]
   });
 
-  assert.match(app.innerHTML, /Claims Received/);
+  assert.match(app.innerHTML, /Claim Requests/);
   assert.match(app.innerHTML, /Black wallet/);
   assert.match(app.innerHTML, /Claimant/);
   assert.match(app.innerHTML, /I can describe the cards inside/);

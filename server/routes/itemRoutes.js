@@ -63,6 +63,13 @@ function publicItem(item, id) {
   return id === undefined ? safeItem : { id, ...safeItem };
 }
 
+async function getOwnerName(db, ownerId) {
+  if (!ownerId) return 'Campus user';
+  const ownerDoc = await db.collection('users').doc(ownerId).get();
+  const name = ownerDoc.data()?.name;
+  return typeof name === 'string' && name.trim() ? name.trim() : 'Campus user';
+}
+
 router.get('/', async (req, res, next) => {
   try {
     const db = getDatabase();
@@ -81,6 +88,9 @@ router.get('/', async (req, res, next) => {
     const direction = sort === 'oldest' ? 1 : -1;
     items.sort((a, b) => direction * (Date.parse(a.createdAt || a.date) - Date.parse(b.createdAt || b.date)));
 
+    const publicOwners = await Promise.all(items.map((item) =>
+      item.ownerName || getOwnerName(db, item.ownerId)));
+    items = items.map((item, index) => ({ ...item, ownerName: publicOwners[index] }));
     const total = items.length;
     const pageSize = Math.min(30, Math.max(1, Number(limit) || 9));
     const pageNumber = Math.max(1, Number(page) || 1);
@@ -108,7 +118,9 @@ router.get('/:id', async (req, res, next) => {
   try {
     const doc = await getDatabase().collection('items').doc(req.params.id).get();
     if (!doc.exists || doc.data().status === 'removed') return res.status(404).json({ error: 'Item not found.' });
-    return res.json({ item: publicItem(doc.data(), doc.id) });
+    const item = doc.data();
+    const ownerName = item.ownerName || await getOwnerName(db, item.ownerId);
+    return res.json({ item: publicItem({ ...item, ownerName }, doc.id) });
   } catch (error) {
     return next(error);
   }
@@ -127,11 +139,16 @@ router.post('/', requireAuth, imageUpload.single('image'), async (req, res, next
     const db = getDatabase();
     const ref = db.collection('items').doc();
     const reference = `FIT-${ref.id.toUpperCase()}`;
+    const ownerDoc = await db.collection('users').doc(req.user.id).get();
+    const ownerName = typeof ownerDoc.data()?.name === 'string' && ownerDoc.data().name.trim()
+      ? ownerDoc.data().name.trim()
+      : 'Campus user';
     const record = {
       ...data,
       imageUrl: asset?.imageUrl || data.imageUrl,
       imagePublicId: asset?.imagePublicId || null,
       ownerId: req.user.id,
+      ownerName,
       status: 'active',
       createdAt: now,
       updatedAt: now,
@@ -193,6 +210,7 @@ router.put('/:id', requireAuth, requireOwnerOrAdmin, imageUpload.single('image')
         }
         return publicItem({
           ...data,
+          ownerName: current.ownerName || '',
           imageUrl,
           status: current.status,
           updatedAt

@@ -606,6 +606,7 @@ test('FindIT API workflows against an isolated Firestore Emulator', { timeout: 6
     assert.equal(lost.status, 201);
     const found = await createItem(owner.token);
     assert.equal(found.status, 201);
+    assert.equal(found.data.item.ownerName, 'Updated Owner');
     assert.equal('verificationDetails' in found.data.item, false);
     assert.equal('ownerId' in found.data.item, false);
     const foundId = found.data.item.id;
@@ -621,9 +622,11 @@ test('FindIT API workflows against an isolated Firestore Emulator', { timeout: 6
     assert.equal(publicItem.status, 200);
     assert.equal('verificationDetails' in publicItem.data.item, false);
     assert.equal('ownerId' in publicItem.data.item, false);
+    assert.equal(publicItem.data.item.ownerName, 'Updated Owner');
     const publicList = await request('/items?type=found');
     assert.equal(publicList.status, 200);
     assert.equal(publicList.data.items.some((item) => 'verificationDetails' in item), false);
+    assert.equal(publicList.data.items.find((item) => item.id === foundId).ownerName, 'Updated Owner');
     const mine = await request('/items/mine', { token: owner.token });
     assert.equal(mine.status, 200);
     assert.equal(mine.data.items.some((item) => 'verificationDetails' in item), false);

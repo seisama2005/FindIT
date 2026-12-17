@@ -1,11 +1,11 @@
-import * as model from './model.js?v=3';
+import * as model from './model.js?v=4';
 import View from './views/View.js';
-import HomeView from './views/HomeView.js';
-import BrowseView from './views/BrowseView.js?v=4';
-import ItemView from './views/ItemView.js';
-import FormView from './views/FormView.js';
+import HomeView from './views/HomeView.js?v=2';
+import BrowseView from './views/BrowseView.js?v=5';
+import ItemView from './views/ItemView.js?v=2';
+import FormView from './views/FormView.js?v=2';
 import AuthView from './views/AuthView.js';
-import DashboardView from './views/DashboardView.js';
+import DashboardView from './views/DashboardView.js?v=2';
 import {
   ValidationError,
   validateClaim,

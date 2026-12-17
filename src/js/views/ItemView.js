@@ -21,6 +21,7 @@ export default class ItemView extends View {
               <span class="type-badge ${escapeHTML(item.type)}">${itemType}</span>
               <h1>${escapeHTML(item.name)}</h1>
               <p class="detail-category">${escapeHTML(item.category)}</p>
+              <p class="detail-posted-by">Posted by ${escapeHTML(item.ownerName || 'Campus user')}</p>
               <span class="status-badge ${escapeHTML(item.status || 'active')}">${escapeHTML(formatStatus(item.status || 'active'))}</span>
               <p class="detail-description">${escapeHTML(item.description)}</p>
               <dl class="detail-list">
@@ -31,7 +32,7 @@ export default class ItemView extends View {
                 ${item.type === 'lost' && item.estimatedValue !== null ? `<div><dt>Estimated value</dt><dd>${formatCurrency(item.estimatedValue)}</dd></div>` : ''}
               </dl>
               <div class="detail-actions">${action}<a class="button button-outline" href="#/browse">More items</a></div>
-              <p class="privacy-note">For everyone’s privacy, personal contact details are not shown publicly. Claims are shared only with authorized reviewers.</p>
+              <p class="privacy-note">For everyone's privacy, personal contact details are not shown publicly. Claims are shared only with the claimant and the person who posted this item.</p>
               <form class="claim-form" id="claim-form" hidden>
                 <h2>Submit a private claim</h2>
                 <div class="form-field"><label for="claim-explanation">Why do you believe this item is yours? *</label><textarea id="claim-explanation" name="explanation" minlength="10" required></textarea><span class="field-error" data-error-for="explanation"></span></div>

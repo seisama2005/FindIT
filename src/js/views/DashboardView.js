@@ -4,7 +4,7 @@ import { imageSource } from './domHelpers.js';
 
 const userTabs = [
   ['overview', 'Overview'], ['lost', 'My Lost Items'], ['found', 'My Found Items'],
-  ['claims', 'My Claims'], ['received', 'Claims Received'], ['settings', 'Account Settings']
+  ['claims', 'My Claims'], ['received', 'Claim Requests'], ['settings', 'Account Settings']
 ];
 const adminTabs = [
   ['overview', 'Overview'], ['lost', 'Manage Lost Items'], ['found', 'Manage Found Items'],
@@ -45,7 +45,7 @@ function claimsTable(claims, admin = false, users = [], items = []) {
       <td><strong>${escapeHTML(claim.itemName || 'Found item')}</strong>${admin ? `<br><small>${escapeHTML(claim.explanation || '')}</small>${claim.details ? `<br><small><strong>Claim details:</strong> ${escapeHTML(claim.details)}</small>` : ''}${itemById.get(claim.itemId)?.verificationDetails ? `<br><small class="verification-details"><strong>Private verification details:</strong> ${escapeHTML(itemById.get(claim.itemId).verificationDetails)}</small>` : ''}${claim.imageUrl ? `<br><a href="${escapeHTML(imageSource(claim.imageUrl))}" target="_blank" rel="noopener noreferrer">Supporting photograph</a>` : ''}` : ''}</td>
       ${admin ? `<td>${escapeHTML(userById.get(claim.userId)?.name || 'Campus user')}<br><small>${escapeHTML(userById.get(claim.userId)?.email || '')}</small></td>` : ''}
       <td>${formatDate(claim.createdAt)}</td><td>${badge(claim.status)}</td>
-      <td>${admin && claim.status === 'pending' ? `<div class="table-actions"><button class="button button-primary" data-action="claim-status" data-status="approved" data-id="${escapeHTML(claim.id)}">Approve</button><button class="button button-outline" data-action="claim-status" data-status="rejected" data-id="${escapeHTML(claim.id)}">Reject</button></div>` : admin && claim.status === 'approved' ? `<button class="button button-primary button-small" data-action="claim-status" data-status="returned" data-id="${escapeHTML(claim.id)}">Mark returned</button>` : `<span class="privacy-note">Private claim</span>`}</td>
+      <td>${admin && claim.status === 'approved' ? `<button class="button button-primary button-small" data-action="claim-status" data-status="returned" data-id="${escapeHTML(claim.id)}">Mark returned</button>` : `<span class="privacy-note">${admin && claim.status === 'pending' ? 'Awaiting finder review' : 'Private claim'}</span>`}</td>
     </tr>`).join('')}
   </tbody></table></div>`;
 }
@@ -77,7 +77,7 @@ function claimTimeline(claims) {
 }
 
 function receivedClaimsPanel(claims) {
-  if (!claims.length) return '<div class="dashboard-empty">No claims have been received for your found items.</div>';
+  if (!claims.length) return '<div class="dashboard-empty">No claim requests have been received for your found items.</div>';
   return `<div class="received-claims-list">${claims.map((claim) => {
     const imageUrl = imageSource(claim.itemImageUrl);
     const supportingImage = imageSource(claim.imageUrl);
@@ -168,7 +168,7 @@ export default class DashboardView extends View {
             ${chartPanel('Returned items by month', stats.monthlyReturned || [], 'month', 'count')}
           </div>
           <section class="dashboard-panel"><h2>Recent reports</h2>${itemTable(displayItems.slice().sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, 6), true)}</section>
-          <section class="dashboard-panel"><h2>Claims requiring review</h2>${claimsTable(displayClaims.filter((claim) => claim.status === 'pending'), true, displayUsers, displayItems)}</section>`;
+          <section class="dashboard-panel"><h2>Claim activity</h2>${claimsTable(displayClaims.filter((claim) => claim.status === 'pending').slice(0, 6), true, displayUsers, displayItems)}</section>`;
       } else if (tab === 'lost' || tab === 'found') {
         panel = `<section class="dashboard-panel"><div class="dashboard-toolbar"><input class="search-input" id="admin-item-search" type="search" placeholder="Search reports" aria-label="Search reports"><select id="admin-item-status" aria-label="Filter by status"><option value="">All statuses</option><option>active</option><option>claim_approved</option><option>returned</option><option>removed</option></select></div><div id="admin-item-results">${itemTable(displayItems.filter((item) => item.type === tab), true)}</div></section>`;
       } else if (tab === 'claims') {
@@ -205,7 +205,7 @@ export default class DashboardView extends View {
       } else if (tab === 'claims') {
         panel = `<section class="dashboard-panel"><h2>My submitted claims</h2>${claimTimeline(claims)}</section>`;
       } else if (tab === 'received') {
-        panel = `<section class="dashboard-panel"><h2>Claims Received</h2>${receivedClaimsPanel(receivedClaims)}</section>`;
+        panel = `<section class="dashboard-panel"><h2>Claim Requests</h2>${receivedClaimsPanel(receivedClaims)}</section>`;
       } else {
         panel = profileSettingsPanel(user, photoUrl, initial);
       }

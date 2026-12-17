@@ -18,6 +18,7 @@ function itemCard(item) {
           <div><h2 class="item-title">${escapeHTML(item.name)}</h2><span class="item-category">${escapeHTML(item.category)}</span></div>
           <span class="status-badge ${escapeHTML(item.status || 'active')}">${escapeHTML(formatStatus(item.status || 'active'))}</span>
         </div>
+        <p class="item-posted-by">Posted by ${escapeHTML(item.ownerName || 'Campus user')}</p>
         <div class="item-meta">
           <span>◷ ${formatDate(item.date || item.createdAt)}</span>
           <span>⌖ ${escapeHTML(item.location)}</span>
