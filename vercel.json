@@ -1,6 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "npm run build:vercel",
+  "functions": {
+    "app.js": {
+      "includeFiles": "public/**"
+    }
+  },
   "crons": [
     {
       "path": "/api/maintenance/cloudinary-cleanup",
