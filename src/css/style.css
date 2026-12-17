@@ -111,7 +111,9 @@ h1, h2, h3 { font-family: Manrope, "Segoe UI", sans-serif; color: var(--navy); }
 .item-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .item-title { margin: 0 0 7px; color: var(--navy); font-size: 1.08rem; }
 .item-category { color: var(--muted); font-size: .82rem; }
-.item-posted-by { margin: 9px 0 0; color: var(--muted); font-size: .78rem; }
+.item-posted-by { display: flex; align-items: center; gap: 8px; margin: 9px 0 0; color: var(--muted); font-size: .78rem; }
+.item-owner-avatar { width: 28px; height: 28px; flex: none; border-radius: 50%; object-fit: cover; }
+.item-owner-avatar-fallback { display: grid; place-items: center; background: #e8f4f2; color: var(--teal-dark); font-size: .75rem; font-weight: 800; }
 .status-badge, .type-badge { display: inline-flex; align-items: center; width: max-content; min-height: 25px; padding: 3px 9px; border-radius: 20px; background: #e9f4f1; color: #267b6d; font-size: .72rem; font-weight: 800; text-transform: capitalize; }
 .type-badge.lost { background: #fff3dc; color: #976100; }
 .type-badge.found { background: #e5f4ed; color: #26734d; }
@@ -181,7 +183,9 @@ h1, h2, h3 { font-family: Manrope, "Segoe UI", sans-serif; color: var(--navy); }
 .detail-content { padding: 10px 7px 6px 0; }
 .detail-content h1 { margin: 13px 0 8px; font-size: clamp(1.8rem, 3.4vw, 2.55rem); line-height: 1.18; }
 .detail-category { margin-bottom: 20px; color: var(--muted); }
-.detail-posted-by { margin: -12px 0 15px; color: var(--muted); font-size: .86rem; }
+.detail-posted-by { display: flex; align-items: center; gap: 9px; margin: -12px 0 15px; color: var(--muted); font-size: .86rem; }
+.detail-owner-avatar { width: 38px; height: 38px; flex: none; border-radius: 50%; object-fit: cover; }
+.detail-owner-avatar-fallback { display: grid; place-items: center; background: #e8f4f2; color: var(--teal-dark); font-size: .9rem; font-weight: 800; }
 .detail-description { margin: 21px 0; color: #58677a; line-height: 1.72; white-space: pre-line; }
 .detail-list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 15px; padding: 18px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
 .detail-list dt { margin-bottom: 4px; color: var(--muted); font-size: .78rem; }

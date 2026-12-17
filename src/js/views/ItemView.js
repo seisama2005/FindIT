@@ -5,6 +5,9 @@ import { imageSource } from './domHelpers.js';
 export default class ItemView extends View {
   renderItem(item) {
     const source = imageSource(item.imageUrl);
+    const ownerPhoto = imageSource(item.ownerPhotoUrl);
+    const ownerName = item.ownerName || 'Campus user';
+    const ownerInitial = escapeHTML(ownerName.trim().charAt(0).toUpperCase() || 'C');
     const itemType = item.type === 'found' ? 'Found item' : 'Lost item';
     const action = item.type === 'found' && item.status === 'active'
       ? `<button class="button button-primary" type="button" data-action="show-claim">Submit a claim</button>`
@@ -21,7 +24,9 @@ export default class ItemView extends View {
               <span class="type-badge ${escapeHTML(item.type)}">${itemType}</span>
               <h1>${escapeHTML(item.name)}</h1>
               <p class="detail-category">${escapeHTML(item.category)}</p>
-              <p class="detail-posted-by">Posted by ${escapeHTML(item.ownerName || 'Campus user')}</p>
+              <div class="detail-posted-by">${ownerPhoto
+                ? `<img class="detail-owner-avatar" src="${escapeHTML(ownerPhoto)}" alt="">`
+                : `<span class="detail-owner-avatar detail-owner-avatar-fallback" aria-hidden="true">${ownerInitial}</span>`}<span>Posted by <strong>${escapeHTML(ownerName)}</strong></span></div>
               <span class="status-badge ${escapeHTML(item.status || 'active')}">${escapeHTML(formatStatus(item.status || 'active'))}</span>
               <p class="detail-description">${escapeHTML(item.description)}</p>
               <dl class="detail-list">

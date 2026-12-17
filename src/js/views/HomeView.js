@@ -4,6 +4,9 @@ import { imageSource } from './domHelpers.js';
 
 function card(item) {
   const source = imageSource(item.imageUrl);
+  const ownerPhoto = imageSource(item.ownerPhotoUrl);
+  const ownerName = item.ownerName || 'Campus user';
+  const ownerInitial = escapeHTML(ownerName.trim().charAt(0).toUpperCase() || 'C');
   return `
     <article class="item-card">
       <div class="item-photo-wrap">
@@ -17,7 +20,9 @@ function card(item) {
           <div><h3 class="item-title">${escapeHTML(item.name)}</h3><span class="item-category">${escapeHTML(item.category)}</span></div>
           <span class="status-badge ${escapeHTML(item.status || 'active')}">${escapeHTML(formatStatus(item.status || 'active'))}</span>
         </div>
-        <p class="item-posted-by">Posted by ${escapeHTML(item.ownerName || 'Campus user')}</p>
+        <div class="item-posted-by">${ownerPhoto
+          ? `<img class="item-owner-avatar" src="${escapeHTML(ownerPhoto)}" alt="">`
+          : `<span class="item-owner-avatar item-owner-avatar-fallback" aria-hidden="true">${ownerInitial}</span>`}<span>Posted by <strong>${escapeHTML(ownerName)}</strong></span></div>
         <div class="item-meta">
           <span>◷ ${formatDate(item.date || item.createdAt)}</span>
           <span>⌖ ${escapeHTML(item.location)}</span>

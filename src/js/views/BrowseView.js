@@ -6,6 +6,9 @@ const categories = ['Electronics', 'Personal Belongings', 'Identification Cards'
 
 function itemCard(item) {
   const source = imageSource(item.imageUrl);
+  const ownerPhoto = imageSource(item.ownerPhotoUrl);
+  const ownerName = item.ownerName || 'Campus user';
+  const ownerInitial = escapeHTML(ownerName.trim().charAt(0).toUpperCase() || 'C');
   const typeLabel = item.type === 'lost' ? 'Lost item' : 'Found item';
   return `
     <article class="item-card">
@@ -18,7 +21,9 @@ function itemCard(item) {
           <div><h2 class="item-title">${escapeHTML(item.name)}</h2><span class="item-category">${escapeHTML(item.category)}</span></div>
           <span class="status-badge ${escapeHTML(item.status || 'active')}">${escapeHTML(formatStatus(item.status || 'active'))}</span>
         </div>
-        <p class="item-posted-by">Posted by ${escapeHTML(item.ownerName || 'Campus user')}</p>
+        <div class="item-posted-by">${ownerPhoto
+          ? `<img class="item-owner-avatar" src="${escapeHTML(ownerPhoto)}" alt="">`
+          : `<span class="item-owner-avatar item-owner-avatar-fallback" aria-hidden="true">${ownerInitial}</span>`}<span>Posted by <strong>${escapeHTML(ownerName)}</strong></span></div>
         <div class="item-meta">
           <span>◷ ${formatDate(item.date || item.createdAt)}</span>
           <span>⌖ ${escapeHTML(item.location)}</span>

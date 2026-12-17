@@ -49,8 +49,8 @@ test('browse cards show lost/found labels above photos and signed-in users see a
   const view = new BrowseView();
   view.renderBrowse({
     items: [
-      { id: 'lost-1', type: 'lost', name: 'Wallet', category: 'Personal Belongings', status: 'active', imageUrl: 'https://images.example/wallet.jpg' },
-      { id: 'found-1', type: 'found', name: 'Charger', category: 'Electronics', status: 'active', imageUrl: 'https://images.example/charger.jpg' }
+      { id: 'lost-1', type: 'lost', name: 'Wallet', category: 'Personal Belongings', status: 'active', imageUrl: 'https://images.example/wallet.jpg', ownerName: 'Owner One', ownerPhotoUrl: 'https://res.cloudinary.com/test/owner-one.jpg' },
+      { id: 'found-1', type: 'found', name: 'Charger', category: 'Electronics', status: 'active', imageUrl: 'https://images.example/charger.jpg', ownerName: 'Owner Two' }
     ],
     total: 2,
     pages: 1
@@ -69,6 +69,8 @@ test('browse cards show lost/found labels above photos and signed-in users see a
   assert.match(app.innerHTML, /class="directory-avatar" aria-hidden="true">I</);
   assert.match(app.innerHTML, /Active User/);
   assert.match(app.innerHTML, /Inactive User/);
+  assert.match(app.innerHTML, /item-owner-avatar" src="https:\/\/res\.cloudinary\.com\/test\/owner-one\.jpg"/);
+  assert.match(app.innerHTML, /Posted by <strong>Owner One/);
   assert.doesNotMatch(app.innerHTML, /active@example\.edu|inactive@example\.edu/);
 });
 

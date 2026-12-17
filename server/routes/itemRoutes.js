@@ -63,11 +63,15 @@ function publicItem(item, id) {
   return id === undefined ? safeItem : { id, ...safeItem };
 }
 
-async function getOwnerName(db, ownerId) {
-  if (!ownerId) return 'Campus user';
+async function getOwnerInfo(db, ownerId) {
+  if (!ownerId) return { ownerName: 'Campus user', ownerPhotoUrl: '' };
   const ownerDoc = await db.collection('users').doc(ownerId).get();
   const name = ownerDoc.data()?.name;
-  return typeof name === 'string' && name.trim() ? name.trim() : 'Campus user';
+  const photoUrl = ownerDoc.data()?.photoUrl;
+  return {
+    ownerName: typeof name === 'string' && name.trim() ? name.trim() : 'Campus user',
+    ownerPhotoUrl: typeof photoUrl === 'string' ? photoUrl : ''
+  };
 }
 
 router.get('/', async (req, res, next) => {
@@ -88,9 +92,18 @@ router.get('/', async (req, res, next) => {
     const direction = sort === 'oldest' ? 1 : -1;
     items.sort((a, b) => direction * (Date.parse(a.createdAt || a.date) - Date.parse(b.createdAt || b.date)));
 
-    const publicOwners = await Promise.all(items.map((item) =>
-      item.ownerName || getOwnerName(db, item.ownerId)));
-    items = items.map((item, index) => ({ ...item, ownerName: publicOwners[index] }));
+    const publicOwners = await Promise.all(items.map(async (item) => {
+      if (item.ownerName) {
+        if (item.ownerPhotoUrl !== undefined) return { ownerName: item.ownerName, ownerPhotoUrl: item.ownerPhotoUrl };
+        return getOwnerInfo(db, item.ownerId);
+      }
+      return getOwnerInfo(db, item.ownerId);
+    }));
+    items = items.map((item, index) => ({
+      ...item,
+      ownerName: publicOwners[index].ownerName,
+      ownerPhotoUrl: publicOwners[index].ownerPhotoUrl
+    }));
     const total = items.length;
     const pageSize = Math.min(30, Math.max(1, Number(limit) || 9));
     const pageNumber = Math.max(1, Number(page) || 1);
@@ -116,11 +129,14 @@ router.get('/mine', requireAuth, async (req, res, next) => {
 
 router.get('/:id', async (req, res, next) => {
   try {
-    const doc = await getDatabase().collection('items').doc(req.params.id).get();
+    const db = getDatabase();
+    const doc = await db.collection('items').doc(req.params.id).get();
     if (!doc.exists || doc.data().status === 'removed') return res.status(404).json({ error: 'Item not found.' });
     const item = doc.data();
-    const ownerName = item.ownerName || await getOwnerName(db, item.ownerId);
-    return res.json({ item: publicItem({ ...item, ownerName }, doc.id) });
+    const owner = item.ownerName
+      ? { ownerName: item.ownerName, ownerPhotoUrl: item.ownerPhotoUrl || '' }
+      : await getOwnerInfo(db, item.ownerId);
+    return res.json({ item: publicItem({ ...item, ...owner }, doc.id) });
   } catch (error) {
     return next(error);
   }
@@ -143,12 +159,16 @@ router.post('/', requireAuth, imageUpload.single('image'), async (req, res, next
     const ownerName = typeof ownerDoc.data()?.name === 'string' && ownerDoc.data().name.trim()
       ? ownerDoc.data().name.trim()
       : 'Campus user';
+    const ownerPhotoUrl = typeof ownerDoc.data()?.photoUrl === 'string'
+      ? ownerDoc.data().photoUrl
+      : '';
     const record = {
       ...data,
       imageUrl: asset?.imageUrl || data.imageUrl,
       imagePublicId: asset?.imagePublicId || null,
       ownerId: req.user.id,
       ownerName,
+      ownerPhotoUrl,
       status: 'active',
       createdAt: now,
       updatedAt: now,
@@ -211,6 +231,7 @@ router.put('/:id', requireAuth, requireOwnerOrAdmin, imageUpload.single('image')
         return publicItem({
           ...data,
           ownerName: current.ownerName || '',
+          ownerPhotoUrl: current.ownerPhotoUrl || '',
           imageUrl,
           status: current.status,
           updatedAt
