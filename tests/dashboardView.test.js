@@ -121,6 +121,7 @@ test('user claim dashboard renders the private status timeline without item veri
   assert.match(app.innerHTML, /Claim submitted/);
   assert.match(app.innerHTML, /Pending review/);
   assert.match(app.innerHTML, /Approved/);
+  assert.match(app.innerHTML, /My Claim Requests/);
   assert.doesNotMatch(app.innerHTML, /private verification details/i);
 });
 

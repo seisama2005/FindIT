@@ -76,6 +76,8 @@
 .claim-timeline-card { padding: 17px; border: 1px solid var(--border); border-radius: 10px; }
 .claim-timeline-heading { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
 .claim-timeline-heading h3 { margin: 0 0 4px; font-size: 1rem; }
+.claim-request-item { display: flex; align-items: center; gap: 10px; }
+.claim-request-photo { width: 54px; height: 54px; border-radius: 8px; object-fit: cover; }
 .claim-timeline-meta { margin: 7px 0 12px; color: var(--muted); font-size: .8rem; }
 .claim-timeline-card ol { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
 .claim-timeline-card li { display: flex; justify-content: space-between; gap: 12px; padding-left: 13px; border-left: 2px solid #dfe6ed; color: var(--muted); font-size: .81rem; }

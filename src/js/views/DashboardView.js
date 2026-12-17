@@ -4,7 +4,7 @@ import { imageSource } from './domHelpers.js';
 
 const userTabs = [
   ['overview', 'Overview'], ['lost', 'My Lost Items'], ['found', 'My Found Items'],
-  ['claims', 'My Claims'], ['received', 'Claim Requests'], ['settings', 'Account Settings']
+  ['claims', 'My Claim Requests'], ['received', 'Claim Requests'], ['settings', 'Account Settings']
 ];
 const adminTabs = [
   ['overview', 'Overview'], ['lost', 'Manage Lost Items'], ['found', 'Manage Found Items'],
@@ -51,7 +51,7 @@ function claimsTable(claims, admin = false, users = [], items = []) {
 }
 
 function claimTimeline(claims) {
-  if (!claims.length) return '<div class="dashboard-empty">No claims to show.</div>';
+  if (!claims.length) return '<div class="dashboard-empty">You have not submitted any claim requests.</div>';
   const labels = {
     submitted: 'Claim submitted',
     pending: 'Pending review',
@@ -68,10 +68,12 @@ function claimTimeline(claims) {
           ...(claim.status !== 'pending' ? [{ status: claim.status, at: claim.updatedAt }] : [])
         ];
     const reference = claim.itemReference || getReferenceLabel({ id: claim.itemId });
+    const itemImage = imageSource(claim.itemImageUrl);
     return `<article class="claim-timeline-card">
-      <div class="claim-timeline-heading"><div><h3>${escapeHTML(claim.itemName || 'Found item')}</h3><span class="privacy-note">Reference ${escapeHTML(reference)}</span></div>${badge(claim.status)}</div>
+      <div class="claim-timeline-heading"><div class="claim-request-item">${itemImage ? `<img class="claim-request-photo" src="${escapeHTML(itemImage)}" alt="Photo of ${escapeHTML(claim.itemName || 'found item')}">` : ''}<div><h3>${escapeHTML(claim.itemName || 'Found item')}</h3><span class="privacy-note">Reference ${escapeHTML(reference)}</span></div></div>${badge(claim.status)}</div>
       <p class="claim-timeline-meta">Submitted ${formatDate(claim.createdAt, { hour: 'numeric', minute: '2-digit' })} · Last updated ${formatDate(claim.updatedAt, { hour: 'numeric', minute: '2-digit' })}</p>
       <ol>${history.map((entry) => `<li class="${entry.status === claim.status ? 'current' : ''}"><span>${escapeHTML(labels[entry.status] || entry.status)}</span><time>${formatDate(entry.at, { hour: 'numeric', minute: '2-digit' })}</time></li>`).join('')}</ol>
+      <a class="button button-outline button-small" href="#/item/${encodeURIComponent(claim.itemId)}">View item</a>
     </article>`;
   }).join('')}</div>`;
 }
@@ -191,19 +193,20 @@ export default class DashboardView extends View {
       const found = items.filter((item) => item.type === 'found');
       const active = items.filter((item) => item.status === 'active').length;
       const pendingIncoming = receivedClaims.filter((claim) => claim.status === 'pending').length;
+      const pendingSubmitted = claims.filter((claim) => claim.status === 'pending').length;
       const pendingByItem = receivedClaims.reduce((counts, claim) => {
         if (claim.status === 'pending') counts[claim.itemId] = (counts[claim.itemId] || 0) + 1;
         return counts;
       }, {});
       const returned = items.filter((item) => item.status === 'returned').length;
       if (tab === 'overview') {
-        panel = `${statsCards([['Total reports', items.length], ['Active listings', active], ['Pending claims received', pendingIncoming], ['Resolved items', returned]])}
+        panel = `${statsCards([['Total reports', items.length], ['Active listings', active], ['Pending claim requests', pendingSubmitted], ['Pending requests received', pendingIncoming], ['Resolved items', returned]])}
           ${notificationsPanel(notifications)}
           <section class="dashboard-panel"><div class="section-topline"><h2>My recent reports</h2><a class="button button-primary button-small" href="#/report">+ Report an item</a></div>${itemTable(items.slice(0, 5), false, pendingByItem)}</section>`;
       } else if (tab === 'lost' || tab === 'found') {
         panel = `<section class="dashboard-panel"><div class="section-topline"><h2>${tab === 'lost' ? 'My lost items' : 'My found items'}</h2><a class="button button-primary button-small" href="#/report?type=${tab}">+ New report</a></div>${itemTable(tab === 'lost' ? lost : found, false, pendingByItem)}</section>`;
       } else if (tab === 'claims') {
-        panel = `<section class="dashboard-panel"><h2>My submitted claims</h2>${claimTimeline(claims)}</section>`;
+        panel = `<section class="dashboard-panel"><h2>My Claim Requests</h2>${claimTimeline(claims)}</section>`;
       } else if (tab === 'received') {
         panel = `<section class="dashboard-panel"><h2>Claim Requests</h2>${receivedClaimsPanel(receivedClaims)}</section>`;
       } else {
