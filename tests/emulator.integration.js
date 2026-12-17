@@ -112,6 +112,7 @@ test('FindIT API workflows against an isolated Firestore Emulator', { timeout: 6
   const cleanupPublicIds = new Set();
   const deletionCalls = [];
   let failNextUpload = false;
+  let nextUploadFailureStatus = 0;
   let deletionFailuresRemaining = 0;
   let failItemSave = false;
   let replacementCheck = null;
@@ -137,6 +138,12 @@ test('FindIT API workflows against an isolated Firestore Emulator', { timeout: 6
           if (failNextUpload) {
             failNextUpload = false;
             callback(new Error('Mock Cloudinary upload failure.'));
+            return;
+          }
+          if (nextUploadFailureStatus) {
+            const status = nextUploadFailureStatus;
+            nextUploadFailureStatus = 0;
+            callback({ error: Object.assign(new Error('Mock Cloudinary upload denial.'), { http_code: status }) });
             return;
           }
           callback(null, {
@@ -171,9 +178,10 @@ test('FindIT API workflows against an isolated Firestore Emulator', { timeout: 6
     return originalItemSet.apply(this, args);
   });
 
-  async function request(path, { method = 'GET', token, body, form } = {}) {
+  async function request(path, { method = 'GET', token, authHeader, body, form } = {}) {
     const headers = {};
     if (token) headers.Authorization = `Bearer ${token}`;
+    else if (authHeader) headers.Authorization = authHeader;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     const response = await fetch(`${baseUrl}${path}`, {
       method,
@@ -314,6 +322,13 @@ test('FindIT API workflows against an isolated Firestore Emulator', { timeout: 6
     return form;
   }
 
+  function profileImageForm(name, bytes = Uint8Array.from([0xff, 0xd8, 0xff, 0x00])) {
+    const form = new FormData();
+    form.append('name', name);
+    form.append('image', new Blob([bytes], { type: 'image/jpeg' }), 'profile.jpg');
+    return form;
+  }
+
   async function createClaim(token, itemId, explanation) {
     const result = await request('/claims', {
       method: 'POST',
@@ -325,6 +340,17 @@ test('FindIT API workflows against an isolated Firestore Emulator', { timeout: 6
   }
 
   try {
+    delete process.env.CRON_SECRET;
+    const cleanupWithoutConfiguration = await request('/maintenance/cloudinary-cleanup');
+    assert.equal(cleanupWithoutConfiguration.status, 503);
+    process.env.CRON_SECRET = 'emulator-cron-secret';
+    const cleanupWithoutAuthorization = await request('/maintenance/cloudinary-cleanup');
+    assert.equal(cleanupWithoutAuthorization.status, 401);
+    const cleanupAuthorized = await request('/maintenance/cloudinary-cleanup', {
+      authHeader: `Bearer ${process.env.CRON_SECRET}`
+    });
+    assert.equal(cleanupAuthorized.status, 200);
+
     const health = await request('/health');
     assert.equal(health.status, 200);
     assert.equal(health.data.database, 'configured');
@@ -356,6 +382,75 @@ test('FindIT API workflows against an isolated Firestore Emulator', { timeout: 6
     assert.equal(login.status, 200);
     assert.equal('passwordHash' in login.data.user, false);
     owner.token = login.data.token;
+
+    const unauthenticatedDirectory = await request('/auth/directory');
+    assert.equal(unauthenticatedDirectory.status, 401);
+    const userDirectory = await request('/auth/directory', { token: owner.token });
+    assert.equal(userDirectory.status, 200);
+    assert.equal(userDirectory.data.users.some((entry) => entry.name === 'owner'), true);
+    assert.deepEqual(Object.keys(userDirectory.data.users[0]).sort(), ['active', 'name', 'photoUrl']);
+
+    const unauthenticatedProfileUpdate = await request('/auth/me', {
+      method: 'PATCH',
+      form: profileImageForm('Unauthorized edit')
+    });
+    assert.equal(unauthenticatedProfileUpdate.status, 401);
+
+    const profileUpdate = await request('/auth/me', {
+      method: 'PATCH',
+      token: owner.token,
+      form: profileImageForm('Updated owner profile')
+    });
+    assert.equal(profileUpdate.status, 200);
+    assert.equal(profileUpdate.data.user.name, 'Updated owner profile');
+    assert.match(profileUpdate.data.user.photoUrl, /^https:\/\/res\.cloudinary\.com\//);
+    assert.equal('photoPublicId' in profileUpdate.data.user, false);
+    const updatedProfileDirectory = await request('/auth/directory', { token: owner.token });
+    const updatedProfileEntry = updatedProfileDirectory.data.users.find((entry) => entry.name === 'Updated owner profile');
+    assert.equal(updatedProfileEntry.photoUrl, profileUpdate.data.user.photoUrl);
+    const firstProfilePhoto = (await db.collection('users').doc(owner.user.id).get()).data();
+    assert.equal(firstProfilePhoto.photoPublicId, uploadedPublicIds[uploadedPublicIds.length - 1]);
+    assert.equal('photoPublicId' in (await request('/auth/me', { token: owner.token })).data.user, false);
+
+    const profileReplacement = await request('/auth/me', {
+      method: 'PATCH',
+      token: owner.token,
+      form: profileImageForm('Updated owner profile')
+    });
+    assert.equal(profileReplacement.status, 200);
+    assert.equal(deletionCalls.includes(firstProfilePhoto.photoPublicId), true);
+    const savedProfile = (await db.collection('users').doc(owner.user.id).get()).data();
+    failNextUpload = true;
+    const failedProfileUpload = await request('/auth/me', {
+      method: 'PATCH',
+      token: owner.token,
+      form: profileImageForm('Name must not be saved')
+    });
+    assert.equal(failedProfileUpload.status, 502);
+    const unchangedProfile = await request('/auth/me', { token: owner.token });
+    assert.equal(unchangedProfile.data.user.name, 'Updated owner profile');
+    assert.equal(unchangedProfile.data.user.photoUrl, savedProfile.photoUrl);
+    nextUploadFailureStatus = 403;
+    const deniedProfileUpload = await request('/auth/me', {
+      method: 'PATCH',
+      token: owner.token,
+      form: profileImageForm('Upload permission test')
+    });
+    assert.equal(deniedProfileUpload.status, 502);
+    assert.match(deniedProfileUpload.data.error, /HTTP 403.*upload permissions/);
+    const singleCharacterName = await request('/auth/me', {
+      method: 'PATCH',
+      token: owner.token,
+      body: { name: 'A' }
+    });
+    assert.equal(singleCharacterName.status, 200);
+    assert.equal(singleCharacterName.data.user.name, 'A');
+    await request('/auth/me', {
+      method: 'PATCH',
+      token: owner.token,
+      body: { name: 'Updated owner profile' }
+    });
+
     for (const claimant of [firstClaimant, secondClaimant]) {
       const claimantLogin = await request('/auth/login', {
         method: 'POST',

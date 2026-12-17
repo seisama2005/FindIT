@@ -30,8 +30,16 @@ function getCloudinary() {
   return cloudinary;
 }
 
-function uploadError() {
-  return Object.assign(new Error('Image upload failed. Please try again.'), {
+function uploadError(cause) {
+  const providerError = cause?.error || cause;
+  const providerStatus = Number(providerError?.http_code || providerError?.statusCode || 0);
+  const message = providerStatus === 403
+    ? 'Cloudinary denied this upload (HTTP 403). Check the account status and upload permissions for this API key.'
+    : providerStatus === 401
+      ? 'Cloudinary rejected the upload credentials (HTTP 401). Verify the backend Cloudinary API credentials.'
+      : 'Image upload failed. Please try again.';
+  console.error(`Cloudinary image upload failed${providerStatus ? ` (HTTP ${providerStatus})` : ''}.`);
+  return Object.assign(new Error(message), {
     statusCode: 502,
     code: 'CLOUDINARY_UPLOAD_FAILED'
   });
@@ -57,7 +65,7 @@ export async function uploadImage(file) {
         fetch_format: 'auto'
       }]
     }, (error, result) => {
-      if (error) return reject(uploadError());
+      if (error) return reject(uploadError(error));
       if (!result || typeof result.secure_url !== 'string' ||
           !result.secure_url.startsWith('https://') || typeof result.public_id !== 'string' ||
           !isFinditPublicId(result.public_id)) {
@@ -66,7 +74,7 @@ export async function uploadImage(file) {
       return resolve({ imageUrl: result.secure_url, imagePublicId: result.public_id });
     });
 
-    stream.on('error', () => reject(uploadError()));
+    stream.on('error', (error) => reject(uploadError(error)));
     Readable.from(file.buffer).pipe(stream);
   });
 }

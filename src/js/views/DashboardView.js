@@ -8,7 +8,8 @@ const userTabs = [
 ];
 const adminTabs = [
   ['overview', 'Overview'], ['lost', 'Manage Lost Items'], ['found', 'Manage Found Items'],
-  ['claims', 'Manage Claims'], ['users', 'Manage Users'], ['activity', 'Reports & Activity']
+  ['claims', 'Manage Claims'], ['users', 'Manage Users'], ['activity', 'Reports & Activity'],
+  ['settings', 'Account Settings']
 ];
 
 function badge(value) {
@@ -86,9 +87,32 @@ function chartPanel(title, rows, labelKey, countKey, formatLabel = (value) => va
   }).join('')}</div></section>`;
 }
 
+function profileSettingsPanel(user, photoUrl, initial) {
+  return `<section class="dashboard-panel"><h2>Account details</h2><form class="settings-form" id="profile-form">
+    <div class="form-field"><label for="profile-name">Full name</label><input id="profile-name" name="name" value="${escapeHTML(user.name)}" required maxlength="100"><span class="field-error" data-error-for="name"></span></div>
+    <div class="form-field"><label for="profile-email">Email address</label><input id="profile-email" value="${escapeHTML(user.email)}" disabled></div>
+    <div class="form-field"><label for="profile-image">Profile photo</label><div class="profile-photo-preview" id="profile-photo-preview">${photoUrl ? `<img src="${escapeHTML(photoUrl)}" alt="Current profile photo">` : `<span class="avatar" aria-hidden="true">${initial}</span>`}</div><input id="profile-image" name="image" type="file" accept="image/jpeg,image/png,image/webp,image/gif" aria-describedby="profile-image-hint"><small id="profile-image-hint">Optional. JPG, PNG, WebP, or GIF, up to 5 MB.</small></div>
+    <div class="form-message" id="profile-message" hidden></div><button class="button button-primary" type="submit">Save account settings</button>
+  </form></section>`;
+}
+
+function adminUserStatusPanel(users) {
+  const rows = users.map((entry) => {
+    const active = entry.active !== false;
+    return `<li class="admin-user-row"><div class="admin-user-details"><strong>${escapeHTML(entry.name || 'Unnamed account')}</strong><small>${escapeHTML(entry.email || '')}</small></div><span class="account-status ${active ? 'active' : 'inactive'}">${active ? 'Active' : 'Inactive'}</span></li>`;
+  }).join('');
+  return `<aside class="dashboard-panel admin-user-panel" aria-label="User account status">
+    <h2>User accounts <span>${users.length}</span></h2>
+    <p class="admin-user-hint">Account access status, not online presence.</p>
+    ${users.length ? `<ul class="admin-user-list">${rows}</ul>` : '<div class="dashboard-empty">No user accounts to show.</div>'}
+  </aside>`;
+}
+
 export default class DashboardView extends View {
   renderDashboard({ user, admin = false, tab = 'overview', items = [], claims = [], adminData = null, filters = {}, message = '' }) {
     const tabs = admin ? adminTabs : userTabs;
+    const photoUrl = imageSource(user.photoUrl);
+    const initial = escapeHTML((user.name || 'U').slice(0, 1).toUpperCase());
     const displayItems = adminData?.items || items;
     const displayClaims = adminData?.claims || claims;
     const displayUsers = adminData?.users || [];
@@ -121,6 +145,8 @@ export default class DashboardView extends View {
         panel = `<section class="dashboard-panel"><div class="dashboard-toolbar"><input class="search-input" id="admin-claim-search" type="search" placeholder="Search item or claimant" aria-label="Search claims"><select id="admin-claim-status" aria-label="Filter by claim status"><option value="">All statuses</option><option>pending</option><option>approved</option><option>rejected</option><option>returned</option></select></div><div id="admin-claim-results">${claimsTable(displayClaims, true, displayUsers, displayItems)}</div></section>`;
       } else if (tab === 'users') {
         panel = `<section class="dashboard-panel"><div class="dashboard-toolbar"><input class="search-input" id="admin-user-search" type="search" placeholder="Search users" aria-label="Search users"></div><div class="table-wrap"><table class="data-table"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Created</th><th>Account</th><th>Action</th></tr></thead><tbody>${displayUsers.map((entry) => `<tr data-search="${escapeHTML(`${entry.name} ${entry.email} ${entry.role}`.toLowerCase())}"><td>${escapeHTML(entry.name)}</td><td>${escapeHTML(entry.email)}</td><td>${escapeHTML(entry.role)}</td><td>${formatDate(entry.createdAt)}</td><td>${entry.active === false ? 'Inactive' : 'Active'}</td><td>${entry.role !== 'admin' ? `<button class="button button-outline button-small" data-action="toggle-user" data-id="${escapeHTML(entry.id)}" data-active="${entry.active === false ? 'true' : 'false'}">${entry.active === false ? 'Reactivate' : 'Deactivate'}</button>` : '—'}</td></tr>`).join('')}</tbody></table></div></section>`;
+      } else if (tab === 'settings') {
+        panel = profileSettingsPanel(user, photoUrl, initial);
       } else {
         const activity = [
           ...displayItems.map((item) => ({ label: `${item.type === 'lost' ? 'Lost report' : 'Found report'}: ${item.name}`, date: item.createdAt })),
@@ -144,14 +170,14 @@ export default class DashboardView extends View {
       } else if (tab === 'claims') {
         panel = `<section class="dashboard-panel"><h2>My submitted claims</h2>${claimTimeline(claims)}</section>`;
       } else {
-        panel = `<section class="dashboard-panel"><h2>Account details</h2><form class="settings-form" id="profile-form"><div class="form-field"><label for="profile-name">Full name</label><input id="profile-name" name="name" value="${escapeHTML(user.name)}" required minlength="2"><span class="field-error" data-error-for="name"></span></div><div class="form-field"><label for="profile-email">Email address</label><input id="profile-email" value="${escapeHTML(user.email)}" disabled></div><div class="form-message" id="profile-message" hidden></div><button class="button button-primary" type="submit">Save account settings</button></form></section>`;
+        panel = profileSettingsPanel(user, photoUrl, initial);
       }
     }
 
     this.render(`
       <section class="dashboard-page"><div class="container dashboard-layout">
         <aside class="dashboard-sidebar">
-          <div class="dashboard-user"><span class="avatar" aria-hidden="true">${escapeHTML((user.name || 'U').slice(0, 1).toUpperCase())}</span><div><strong>${escapeHTML(user.name)}</strong><small>${admin ? 'Administrator' : 'DOrSU member'}</small></div></div>
+          <div class="dashboard-user"><span class="avatar" aria-hidden="true">${photoUrl ? `<img class="avatar-image" src="${escapeHTML(photoUrl)}" alt="">` : initial}</span><div><strong>${escapeHTML(user.name)}</strong><small>${admin ? 'Administrator' : 'DOrSU member'}</small></div></div>
           <nav class="dashboard-nav" aria-label="${admin ? 'Administrator' : 'User'} dashboard">
             ${tabs.map(([key, label]) => `<button type="button" class="${tab === key ? 'active' : ''}" data-tab="${key}">${escapeHTML(label)}</button>`).join('')}
             <button type="button" data-action="logout">Log out</button>
@@ -160,7 +186,9 @@ export default class DashboardView extends View {
         <div class="dashboard-content">
           <header class="dashboard-heading"><div><p class="eyebrow">${admin ? 'FindIT administration' : 'Your FindIT account'}</p><h1>${escapeHTML(title)}</h1><p>${admin ? 'Review campus listings, claims, and user accounts.' : `Welcome, ${escapeHTML(user.name)}.`}</p></div></header>
           ${message ? `<div class="error-panel" role="alert"><p>${escapeHTML(message)}</p></div>` : ''}
-          ${panel}
+          ${admin && tab !== 'users' && tab !== 'settings'
+            ? `<div class="admin-dashboard-grid"><div class="admin-dashboard-main">${panel}</div>${adminUserStatusPanel(displayUsers)}</div>`
+            : panel}
         </div>
       </div></section>`);
   }
@@ -174,9 +202,20 @@ export default class DashboardView extends View {
   }
 
   addHandlerProfile(handler) {
-    this.app.querySelector('#profile-form')?.addEventListener('submit', (event) => {
+    const form = this.app.querySelector('#profile-form');
+    form?.addEventListener('submit', (event) => {
       event.preventDefault();
       handler(Object.fromEntries(new FormData(event.currentTarget).entries()));
+    });
+    const imageInput = this.app.querySelector('#profile-image');
+    const preview = this.app.querySelector('#profile-photo-preview');
+    let previewUrl = '';
+    imageInput?.addEventListener('change', () => {
+      const image = imageInput.files?.[0];
+      if (!image || !preview) return;
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      previewUrl = URL.createObjectURL(image);
+      preview.innerHTML = `<img src="${previewUrl}" alt="Selected profile photo preview">`;
     });
   }
 

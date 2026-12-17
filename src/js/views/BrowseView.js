@@ -6,11 +6,12 @@ const categories = ['Electronics', 'Personal Belongings', 'Identification Cards'
 
 function itemCard(item) {
   const source = imageSource(item.imageUrl);
+  const typeLabel = item.type === 'lost' ? 'Lost item' : 'Found item';
   return `
     <article class="item-card">
       <div class="item-photo-wrap">
+        <span class="type-badge ${escapeHTML(item.type)}">${typeLabel}</span>
         ${source ? `<img class="item-photo" src="${escapeHTML(source)}" alt="${escapeHTML(item.name)}" loading="lazy">` : '<div class="item-photo-placeholder" role="img" aria-label="No photograph available">◇</div>'}
-        <span class="type-badge ${escapeHTML(item.type)}">${escapeHTML(item.type)}</span>
       </div>
       <div class="item-card-body">
         <div class="item-title-row">
@@ -26,8 +27,34 @@ function itemCard(item) {
     </article>`;
 }
 
+function userDirectoryPanel(users, error) {
+  let content = '';
+  if (users === null) {
+    content = '<p class="directory-message">Log in to view account status.</p><a href="#/login">Log in</a>';
+  } else if (error) {
+    content = `<p class="directory-message error" role="alert">Could not load users: ${escapeHTML(error)}</p>`;
+  } else if (!users.length) {
+    content = '<p class="directory-message">No users to show.</p>';
+  } else {
+    content = `<ul class="directory-user-list">${users.map((user) => {
+      const active = user.active !== false;
+      const photoUrl = imageSource(user.photoUrl);
+      const avatar = photoUrl
+        ? `<img class="directory-avatar" src="${escapeHTML(photoUrl)}" alt="" loading="lazy">`
+        : `<span class="directory-avatar" aria-hidden="true">${escapeHTML(user.name.trim().charAt(0).toUpperCase() || '?')}</span>`;
+      return `<li class="directory-user-row">${avatar}<strong>${escapeHTML(user.name)}</strong><span class="directory-status ${active ? 'active' : 'inactive'}">${active ? 'Active' : 'Inactive'}</span></li>`;
+    }).join('')}</ul>`;
+  }
+  const count = Array.isArray(users) ? users.length : '';
+  return `<aside class="community-directory" aria-label="Community user account status">
+    <h2>Users${count !== '' ? ` <span>${count}</span>` : ''}</h2>
+    <p class="directory-hint">Account access status, not online presence.</p>
+    ${content}
+  </aside>`;
+}
+
 export default class BrowseView extends View {
-  renderBrowse(result, filters = {}, loadError = '') {
+  renderBrowse(result, filters = {}, loadError = '', users = null, userDirectoryError = '') {
     const items = result?.items || [];
     const pages = result?.pages || 0;
     const currentPage = Number(result?.page || filters.page || 1);
@@ -53,6 +80,7 @@ export default class BrowseView extends View {
             items.length ? `<div class="item-grid">${items.map(itemCard).join('')}</div>` : '<div class="empty-state"><h3>No matching items</h3><p>Try changing your search or filters.</p></div>'}
           ${pages > 1 ? `<nav class="pagination" aria-label="Item pages"><button data-page="${currentPage - 1}" ${currentPage <= 1 ? 'disabled' : ''} aria-label="Previous page">‹</button>${Array.from({ length: pages }, (_, index) => index + 1).map((page) => `<button data-page="${page}" ${page === currentPage ? 'aria-current="page"' : ''}>${page}</button>`).join('')}<button data-page="${currentPage + 1}" ${currentPage >= pages ? 'disabled' : ''} aria-label="Next page">›</button></nav>` : ''}
         </section>
+        ${userDirectoryPanel(users, userDirectoryError)}
       </div>`);
   }
 

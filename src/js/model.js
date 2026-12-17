@@ -131,6 +131,11 @@ export async function fetchCurrentUser() {
   return user;
 }
 
+export async function fetchUserDirectory() {
+  const { users } = await request('/auth/directory');
+  return users;
+}
+
 export async function saveItem(item, id, imageFile) {
   let body = item;
   if (imageFile?.size) {
@@ -181,9 +186,13 @@ export async function updateItemStatus(id, status) {
   return request(`/items/${encodeURIComponent(id)}/status`, { method: 'PATCH', body: { status } });
 }
 
-export async function updateProfile(name) {
-  const { user } = await request('/auth/me', { method: 'PATCH', body: { name } });
+export async function updateProfile(name, image) {
+  const body = new FormData();
+  body.set('name', name);
+  if (image instanceof File && image.size) body.set('image', image);
+  const response = await request('/auth/me', { method: 'PATCH', body });
+  const { user } = response;
   state.auth.user = user;
   localStorage.setItem(AUTH_KEY, JSON.stringify(state.auth));
-  return user;
+  return response;
 }

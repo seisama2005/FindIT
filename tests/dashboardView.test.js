@@ -2,12 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import DashboardView from '../src/js/views/DashboardView.js';
 import AuthView from '../src/js/views/AuthView.js';
+import FormView from '../src/js/views/FormView.js';
+import BrowseView from '../src/js/views/BrowseView.js';
 
 const app = {
   innerHTML: '',
   focus() {}
 };
 globalThis.document = { querySelector: () => app };
+globalThis.window = { location: { origin: 'https://findit.test' } };
 
 test('entry screen offers login, registration, and public visitor browsing', () => {
   const view = new AuthView();
@@ -31,6 +34,42 @@ test('registration asks for password confirmation and login keeps password recov
   assert.match(app.innerHTML, /href="#\/forgot-password">Forgot Password\?/);
   assert.doesNotMatch(app.innerHTML, /name="confirmPassword"/);
   assert.equal((app.innerHTML.match(/data-password-toggle=/g) || []).length, 1);
+});
+
+test('report form does not require an item name and explains the generated title', () => {
+  const view = new FormView();
+  view.renderReport('lost');
+
+  assert.match(app.innerHTML, /Item name \(optional\)/);
+  assert.match(app.innerHTML, /Leave blank to use the first line of your description/);
+  assert.doesNotMatch(app.innerHTML, /id="item-name"[^>]*required/);
+});
+
+test('browse cards show lost/found labels above photos and signed-in users see account statuses', () => {
+  const view = new BrowseView();
+  view.renderBrowse({
+    items: [
+      { id: 'lost-1', type: 'lost', name: 'Wallet', category: 'Personal Belongings', status: 'active', imageUrl: 'https://images.example/wallet.jpg' },
+      { id: 'found-1', type: 'found', name: 'Charger', category: 'Electronics', status: 'active', imageUrl: 'https://images.example/charger.jpg' }
+    ],
+    total: 2,
+    pages: 1
+  }, {}, '', [
+    { name: 'Active User', active: true, photoUrl: 'https://res.cloudinary.com/test/profile.jpg' },
+    { name: 'Inactive User', active: false }
+  ]);
+
+  const lostBadge = app.innerHTML.indexOf('<span class="type-badge lost">Lost item</span>');
+  const lostPhoto = app.innerHTML.indexOf('class="item-photo" src="https://images.example/wallet.jpg"');
+  assert.ok(lostBadge >= 0 && lostBadge < lostPhoto);
+  assert.match(app.innerHTML, /type-badge found">Found item/);
+  assert.match(app.innerHTML, /directory-status active">Active/);
+  assert.match(app.innerHTML, /directory-status inactive">Inactive/);
+  assert.match(app.innerHTML, /class="directory-avatar" src="https:\/\/res\.cloudinary\.com\/test\/profile\.jpg" alt=""/);
+  assert.match(app.innerHTML, /class="directory-avatar" aria-hidden="true">I</);
+  assert.match(app.innerHTML, /Active User/);
+  assert.match(app.innerHTML, /Inactive User/);
+  assert.doesNotMatch(app.innerHTML, /active@example\.edu|inactive@example\.edu/);
 });
 
 test('email verification screens support pending, resend, and verified states', () => {
@@ -81,6 +120,60 @@ test('user claim dashboard renders the private status timeline without item veri
   assert.match(app.innerHTML, /Pending administrator review/);
   assert.match(app.innerHTML, /Approved/);
   assert.doesNotMatch(app.innerHTML, /private verification details/i);
+});
+
+test('account settings allow editing the name and uploading an optional profile photo', () => {
+  const view = new DashboardView();
+  view.renderDashboard({
+    user: { name: 'Test User', email: 'user@example.edu', photoUrl: 'https://res.cloudinary.com/test/profile.jpg' },
+    tab: 'settings'
+  });
+
+  assert.match(app.innerHTML, /name="name" value="Test User"/);
+  assert.match(app.innerHTML, /name="image" type="file"/);
+  assert.match(app.innerHTML, /Current profile photo/);
+  assert.match(app.innerHTML, /user@example\.edu/);
+  assert.match(app.innerHTML, /up to 5 MB/);
+});
+
+test('administrator account settings also expose the profile editor', () => {
+  const view = new DashboardView();
+  view.renderDashboard({
+    user: { name: 'Test Admin', email: 'admin@example.edu' },
+    admin: true,
+    tab: 'settings',
+    adminData: {}
+  });
+
+  assert.match(app.innerHTML, /name="name" value="Test Admin"/);
+  assert.match(app.innerHTML, /name="image" type="file"/);
+});
+
+test('administrator dashboard shows account status in a private user sidebar', () => {
+  const view = new DashboardView();
+  view.renderDashboard({
+    user: { name: 'Test Admin', email: 'admin@example.edu' },
+    admin: true,
+    adminData: {
+      users: [
+        { id: 'user-1', name: 'Active User', email: 'active@example.edu', active: true },
+        { id: 'user-2', name: 'Inactive User', email: 'inactive@example.edu', active: false }
+      ]
+    }
+  });
+
+  assert.match(app.innerHTML, /class="dashboard-panel admin-user-panel"/);
+  assert.match(app.innerHTML, /Active User/);
+  assert.match(app.innerHTML, /account-status active">Active/);
+  assert.match(app.innerHTML, /Inactive User/);
+  assert.match(app.innerHTML, /account-status inactive">Inactive/);
+
+  view.renderDashboard({
+    user: { name: 'Regular User', email: 'user@example.edu' },
+    items: [],
+    claims: []
+  });
+  assert.doesNotMatch(app.innerHTML, /admin-user-panel/);
 });
 
 test('administrator overview renders private claim context and database metric charts', () => {

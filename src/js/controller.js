@@ -1,7 +1,7 @@
-import * as model from './model.js';
+import * as model from './model.js?v=3';
 import View from './views/View.js';
 import HomeView from './views/HomeView.js';
-import BrowseView from './views/BrowseView.js';
+import BrowseView from './views/BrowseView.js?v=4';
 import ItemView from './views/ItemView.js';
 import FormView from './views/FormView.js';
 import AuthView from './views/AuthView.js';
@@ -118,13 +118,23 @@ async function showBrowse(params, routeId) {
   browseView.renderSpinner('Loading campus reports…');
   let result;
   let error = '';
+  let users = null;
+  let userDirectoryError = '';
   try {
     result = await model.fetchItems(currentBrowseFilters);
   } catch (requestError) {
     error = requestError.message;
   }
+  if (model.state.auth?.token) {
+    try {
+      users = await model.fetchUserDirectory();
+    } catch (requestError) {
+      users = model.state.auth?.token ? [] : null;
+      userDirectoryError = requestError.message;
+    }
+  }
   if (routeId !== navigationId) return;
-  browseView.renderBrowse(result, currentBrowseFilters, error);
+  browseView.renderBrowse(result, currentBrowseFilters, error, users, userDirectoryError);
   browseView.addHandlerFilters((updated) => updateBrowseRoute(updated));
 }
 
@@ -399,7 +409,7 @@ async function showDashboard(admin, tab, routeId, filters = {}) {
     dashboardView.renderDashboard({ user, admin, tab, filters, ...data });
     dashboardView.addHandlerNavigation((newTab) => navigateTo(`${admin ? '/admin' : '/dashboard'}?tab=${encodeURIComponent(newTab)}`));
     dashboardView.addHandlerActions((action, dataAttrs) => handleDashboardAction(action, dataAttrs, admin, tab, routeId));
-    dashboardView.addHandlerProfile((values) => handleProfileUpdate(values, routeId));
+    dashboardView.addHandlerProfile((values) => handleProfileUpdate(values, routeId, admin));
     dashboardView.addHandlerAdminFilters(() => {});
     dashboardView.addHandlerAdminOverviewFilters((updated) => {
       const query = new URLSearchParams({ tab: 'overview' });
@@ -458,16 +468,20 @@ async function handleDashboardAction(action, data, admin, tab, routeId) {
   }
 }
 
-async function handleProfileUpdate(values, routeId) {
+async function handleProfileUpdate(values, routeId, admin) {
   const form = dashboardView.app.querySelector('#profile-form');
   if (!validateForm(form, validateProfile, values)) return;
   setLoading(form, true, 'Saving…');
   try {
-    const user = await model.updateProfile(values.name);
+    const { user, cleanupPending, cleanupScheduled } = await model.updateProfile(values.name, values.image);
     if (routeId !== navigationId) return;
     view.setHeaderUser(user);
-    view.toast('Account settings saved.');
-    await showDashboard(false, 'settings', routeId);
+    view.toast(cleanupPending
+      ? cleanupScheduled
+        ? 'Account settings saved. Your previous profile photo is queued for cleanup.'
+        : 'Account settings saved, but the previous photo cleanup could not be scheduled. Contact an administrator.'
+      : 'Account settings saved.');
+    await showDashboard(admin, 'settings', routeId);
   } catch (error) {
     showNotice(form.querySelector('#profile-message'), error.message, true);
   } finally {

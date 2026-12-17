@@ -9,6 +9,7 @@
   "scripts": {
     "start": "node server/server.js",
     "dev": "node --watch server/server.js",
+    "build:vercel": "node scripts/build-vercel.js",
     "seed": "node scripts/seed.js",
     "check:firebase": "node scripts/check-firebase.js",
     "test:emulator": "npx --yes firebase-tools@15.40.0 emulators:exec --project demo-findit --only firestore \"node --test tests/emulator.integration.js\"",

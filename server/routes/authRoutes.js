@@ -6,6 +6,9 @@ import jwt from 'jsonwebtoken';
 import { getAuth } from 'firebase-admin/auth';
 import { getDatabase } from '../config/firebase.js';
 import { requireAuth } from '../middleware/auth.js';
+import { imageUpload, validateUploadedFile } from '../middleware/imageUpload.js';
+import { cleanupOrphanedUpload } from '../services/imageCleanup.js';
+import { uploadImage } from '../services/cloudinaryStorage.js';
 import {
   getPasswordResetEmailConfig,
   sendEmailVerificationCode,
@@ -512,24 +515,85 @@ router.get('/me', requireAuth, async (req, res, next) => {
   try {
     const doc = await getDatabase().collection('users').doc(req.user.id).get();
     if (!doc.exists || doc.data().active === false) return res.status(401).json({ error: 'Account is unavailable.' });
-    const { name, email, role } = doc.data();
-    return res.json({ user: { id: doc.id, name, email, role } });
+    const { name, email, role, photoUrl = '' } = doc.data();
+    return res.json({ user: { id: doc.id, name, email, role, photoUrl } });
   } catch (error) {
     return next(error);
   }
 });
 
-router.patch('/me', requireAuth, async (req, res, next) => {
+router.get('/directory', requireAuth, async (req, res, next) => {
+  try {
+    const snapshot = await getDatabase().collection('users').get();
+    const users = snapshot.docs.map((doc) => {
+      const { name, active, photoUrl } = doc.data();
+      return {
+        name: typeof name === 'string' && name.trim() ? name.trim() : 'Unnamed account',
+        active: active !== false,
+        photoUrl: typeof photoUrl === 'string' ? photoUrl : ''
+      };
+    }).sort((left, right) => left.name.localeCompare(right.name));
+    return res.json({ users });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.patch('/me', requireAuth, imageUpload.single('image'), async (req, res, next) => {
+  let asset;
   try {
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
-    if (name.length < 2 || name.length > 100) {
-      return res.status(400).json({ error: 'Name must be between 2 and 100 characters.' });
+    if (!name || name.length > 100) {
+      return res.status(400).json({ error: 'Enter a name of no more than 100 characters.' });
     }
+    if (Object.hasOwn(req.body || {}, 'photoPublicId')) {
+      return res.status(400).json({ error: 'Profile photo references are assigned by the server.' });
+    }
+    validateUploadedFile(req.file);
     const ref = getDatabase().collection('users').doc(req.user.id);
     const doc = await ref.get();
     if (!doc.exists || doc.data().active === false) return res.status(401).json({ error: 'Account is unavailable.' });
-    await ref.update({ name, updatedAt: new Date().toISOString() });
-    return res.json({ user: { id: doc.id, name, email: doc.data().email, role: doc.data().role || 'user' } });
+    const previous = doc.data();
+    if (req.file) asset = await uploadImage(req.file);
+    const update = { name, updatedAt: new Date().toISOString() };
+    if (asset) {
+      update.photoUrl = asset.imageUrl;
+      update.photoPublicId = asset.imagePublicId;
+    }
+    try {
+      await ref.update(update);
+    } catch (error) {
+      if (asset) {
+        const cleanup = await cleanupOrphanedUpload(asset.imagePublicId);
+        if (!cleanup.deleted) {
+          return res.status(503).json({
+            error: cleanup.queued
+              ? 'Account changes failed. The uploaded photo cleanup is queued for retry.'
+              : 'Account changes failed and the uploaded photo cleanup could not be recorded. Contact an administrator.'
+          });
+        }
+      }
+      throw error;
+    }
+
+    let cleanupPending = false;
+    let cleanupScheduled = false;
+    if (asset && previous.photoPublicId && previous.photoPublicId !== asset.imagePublicId) {
+      const cleanup = await cleanupOrphanedUpload(previous.photoPublicId);
+      cleanupPending = !cleanup.deleted;
+      cleanupScheduled = cleanup.queued;
+    }
+    return res.json({
+      user: {
+        id: doc.id,
+        name,
+        email: previous.email,
+        role: previous.role || 'user',
+        photoUrl: asset?.imageUrl || previous.photoUrl || ''
+      },
+      cleanupPending,
+      cleanupScheduled
+    });
   } catch (error) {
     return next(error);
   }

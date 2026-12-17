@@ -7,6 +7,7 @@ import {
   validateCredentials,
   validateForgotPassword,
   validatePasswordReset,
+  validateProfile,
   validateReport
 } from '../src/js/logic/validation.js';
 
@@ -27,6 +28,24 @@ test('report validation accepts complete lost and found records', () => {
     verificationDetails: ''
   });
   assert.equal(validateReport(report, '2026-12-10'), true);
+});
+
+test('report titles are optional and default to the first description line', () => {
+  const report = {
+    category: 'Personal Belongings',
+    description: 'Brown wallet with a snap button.\nFound near the library.',
+    date: '2026-12-10',
+    location: 'Main Library',
+    type: 'found'
+  };
+  assert.equal(validateReport(report, '2026-12-10'), true);
+  assert.equal(validateItem(report, { today: '2026-12-10' }).name, 'Brown wallet with a snap button.');
+});
+
+test('profile names accept a single character without the old minimum-length error', () => {
+  assert.equal(validateProfile({ name: 'A' }), true);
+  assert.throws(() => validateProfile({ name: '' }), (error) => Boolean(error.errors.name));
+  assert.throws(() => validateProfile({ name: 'A'.repeat(101) }), (error) => Boolean(error.errors.name));
 });
 
 test('server validation rejects missing fields and unsupported categories', () => {

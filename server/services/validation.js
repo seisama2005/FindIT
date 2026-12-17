@@ -29,11 +29,14 @@ export function validateItem(input, { today = manilaToday() } = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     throw Object.assign(new Error('Report data must be a JSON object.'), { statusCode: 400 });
   }
-  const required = ['name', 'category', 'description', 'date', 'location', 'type'];
+  const required = ['category', 'description', 'date', 'location', 'type'];
   for (const field of required) {
     if (typeof input[field] !== 'string' || !input[field].trim()) {
       throw Object.assign(new Error(`${field} is required.`), { statusCode: 400 });
     }
+  }
+  if (input.name !== undefined && input.name !== null && typeof input.name !== 'string') {
+    throw Object.assign(new Error('Item name must be text.'), { statusCode: 400 });
   }
   if (!categories.includes(input.category)) {
     throw Object.assign(new Error('Choose a valid item category.'), { statusCode: 400 });
@@ -58,10 +61,14 @@ export function validateItem(input, { today = manilaToday() } = {}) {
       (!Number.isFinite(Number(input.estimatedValue)) || Number(input.estimatedValue) < 0)) {
     throw Object.assign(new Error('Estimated value must be a non-negative number.'), { statusCode: 400 });
   }
+  const description = input.description.trim().slice(0, 2000);
+  const name = typeof input.name === 'string' && input.name.trim()
+    ? input.name.trim().slice(0, 100)
+    : description.split(/\r?\n/, 1)[0].trim().slice(0, 100) || `${input.category} item`;
   return {
-    name: input.name.trim().slice(0, 100),
+    name,
     category: input.category,
-    description: input.description.trim().slice(0, 2000),
+    description,
     date: `${input.date}T00:00:00.000Z`,
     location: input.location.trim().slice(0, 200),
     type: input.type,

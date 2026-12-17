@@ -1,7 +1,7 @@
 import { Router } from 'express';
-import multer from 'multer';
 import { getDatabase } from '../config/firebase.js';
 import { requireAuth, requireOwnerOrAdmin } from '../middleware/auth.js';
+import { imageUpload, validateUploadedFile } from '../middleware/imageUpload.js';
 import { validateItem } from '../services/validation.js';
 import { deleteImage, uploadImage } from '../services/cloudinaryStorage.js';
 import {
@@ -12,28 +12,6 @@ import {
 } from '../services/imageCleanup.js';
 
 const router = Router();
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024 },
-  fileFilter(req, file, callback) {
-    if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.mimetype)) {
-      return callback(Object.assign(new Error('Upload a JPG, PNG, WebP, or GIF image.'), { statusCode: 400 }));
-    }
-    return callback(null, true);
-  }
-});
-
-function hasValidImageSignature(file) {
-  const { buffer, mimetype } = file;
-  if (mimetype === 'image/jpeg') return buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
-  if (mimetype === 'image/png') return buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
-  if (mimetype === 'image/gif') return ['GIF87a', 'GIF89a'].includes(buffer.subarray(0, 6).toString('ascii'));
-  if (mimetype === 'image/webp') {
-    return buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
-      buffer.subarray(8, 12).toString('ascii') === 'WEBP';
-  }
-  return false;
-}
 
 function getItemBody(req) {
   if (!req.is('multipart/form-data')) {
@@ -54,12 +32,6 @@ function getItemBody(req) {
 function assertServerOwnedImageFields(body) {
   if (Object.hasOwn(body, 'imagePublicId') || Object.hasOwn(body, 'imageUrl')) {
     throw Object.assign(new Error('Image references are assigned by the server.'), { statusCode: 400 });
-  }
-}
-
-function validateUploadedFile(file) {
-  if (file && !hasValidImageSignature(file)) {
-    throw Object.assign(new Error('The uploaded file content does not match an allowed image type.'), { statusCode: 400 });
   }
 }
 
@@ -142,7 +114,7 @@ router.get('/:id', async (req, res, next) => {
   }
 });
 
-router.post('/', requireAuth, upload.single('image'), async (req, res, next) => {
+router.post('/', requireAuth, imageUpload.single('image'), async (req, res, next) => {
   let asset;
   try {
     const body = getItemBody(req);
@@ -176,7 +148,7 @@ router.post('/', requireAuth, upload.single('image'), async (req, res, next) => 
   }
 });
 
-router.put('/:id', requireAuth, requireOwnerOrAdmin, upload.single('image'), async (req, res, next) => {
+router.put('/:id', requireAuth, requireOwnerOrAdmin, imageUpload.single('image'), async (req, res, next) => {
   let asset;
   try {
     const body = getItemBody(req);

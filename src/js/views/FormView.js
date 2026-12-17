@@ -21,9 +21,10 @@ export default class FormView extends View {
           <form id="report-form" data-edit-id="${escapeHTML(item?.id || '')}" data-type="${escapeHTML(currentType)}" novalidate>
             <div class="form-grid">
               <div class="form-field full">
-                <label for="item-name">Item name *</label>
-                <input id="item-name" name="name" maxlength="100" required value="${escapeHTML(item?.name || '')}" placeholder="e.g. Blue wireless headphones">
+                <label for="item-name">Item name (optional)</label>
+                <input id="item-name" name="name" maxlength="100" value="${escapeHTML(item?.name || '')}" placeholder="e.g. Blue wireless headphones">
                 <span class="field-error" data-error-for="name"></span>
+                <span class="privacy-note">Leave blank to use the first line of your description as the report title.</span>
               </div>
               <div class="form-field">
                 <label for="item-category">Category *</label>

@@ -74,6 +74,30 @@ Open `http://localhost:3000`. To create the initial administrator and seed sampl
 
 Lost and found report photos are uploaded by authenticated Express requests to Cloudinary's `findit` folder. Uploads accept JPG, PNG, WebP, or GIF files up to 5 MB; Cloudinary resizes images to fit within 1600×1600 pixels and applies automatic quality/format optimization. Firestore stores the HTTPS delivery URL and server-generated Cloudinary public ID. Replacing a photo saves the new item first and then removes the old asset. Removing a post soft-deletes its Firestore record and queues image deletion; failed deletions remain in Firestore for scheduled retries. Returning an item does not delete its photo. Claim evidence remains private and is not uploaded through the public item-photo workflow. This uses Cloudinary and does not enable Firebase Storage or Blaze billing.
 
+Users can update their display name and optionally upload or replace a profile photo from Dashboard → Account Settings. Profile photos use the same authenticated 5 MB image validation and Cloudinary storage; the server keeps their public IDs private and schedules retryable cleanup when a photo is replaced.
+
+Report titles are optional. If a title is omitted, FindIT uses the first line of the report description as the generated title.
+
+Signed-in users can see a right-side Browse list of account names, profile photos, and active/inactive access status; emails and account IDs are not included. Users without a profile photo appear with an initial avatar. Administrators also see their existing management list. This is account status, not live online presence, and guests must sign in to view the directory.
+
+## Deploy to Vercel
+
+The root `app.js` exports the existing Express app for Vercel, while `server/app.js` remains the local/server import path. `vercel.json` schedules authenticated Cloudinary cleanup; the deployment build copies `index.html` and `src/` into Vercel's static `public/` directory. Run `npm run build:vercel` to verify or prepare those static assets locally. The generated `public/` directory is ignored by Git.
+
+Import the GitHub repository into Vercel using the repository root as the project root. Vercel detects the Express app and uses the configured build command. Add these environment variables in the Vercel project settings (Production, Preview, and Development as needed):
+
+- `FIREBASE_PROJECT_ID`
+- `FIREBASE_SERVICE_ACCOUNT_JSON`: the complete service-account JSON value. Do not set `GOOGLE_APPLICATION_CREDENTIALS` on Vercel; that variable is a filesystem path for local development.
+- `JWT_SECRET`
+- `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET`
+- `CRON_SECRET`: a private random value of at least 16 characters, used to authorize the scheduled cleanup endpoint
+- `FIREBASE_WEB_API_KEY`, `FIREBASE_AUTH_DOMAIN`, and `FIREBASE_WEB_APP_ID` for Google sign-in
+- `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, and `APP_BASE_URL` for email verification and password recovery. Set `APP_BASE_URL` to the deployed HTTPS origin.
+
+Add the deployed Vercel domain to Firebase Authentication's authorized domains. Set each variable in the Vercel environment where it is needed; do not copy credentials into source files or commit `.env`. After the first deployment, verify `/api/health`, registration/verification email delivery, Google sign-in, report uploads/replacements, and post removal. The scheduled cleanup runs every five minutes in production.
+
+Vercel Functions default to a 4.5 MB request-body limit, while FindIT accepts image files up to 5 MB (plus multipart overhead). On Pro or Enterprise plans that support the request-body Public Beta, enable Fluid Compute, select Performance (4 GB) function memory, set `VERCEL_SUPPORT_LARGE_REQUEST_BODY=1`, and redeploy to retain the full upload limit. Without that opt-in, Vercel may reject large multipart uploads with HTTP 413 before they reach Express; smaller image uploads still work.
+
 ## API and tests
 
 `requests.http` contains example success and failure requests for health, auth, items, claims, and admin endpoints. The API is rooted at `/api`. After registration, enter the six-digit code delivered by SMTP; request a new one through `POST /api/auth/resend-verification` and verify through `POST /api/auth/verify-email`.

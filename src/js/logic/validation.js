@@ -25,7 +25,7 @@ function throwIfInvalid(errors) {
 
 export function validateReport(values, today = getTodayDate()) {
   const errors = {};
-  const required = ['name', 'category', 'description', 'date', 'location'];
+  const required = ['category', 'description', 'date', 'location'];
   for (const field of required) {
     if (!String(values[field] ?? '').trim()) errors[field] = 'This field is required.';
   }
@@ -101,7 +101,7 @@ export function validatePasswordReset(values) {
 
 export function validateProfile(values) {
   const errors = {};
-  if (String(values.name ?? '').trim().length < 2) errors.name = 'Enter at least 2 characters.';
+  if (!String(values.name ?? '').trim()) errors.name = 'Enter your name.';
   if (String(values.name ?? '').trim().length > 100) errors.name = 'Use 100 characters or fewer.';
   return throwIfInvalid(errors);
 }
