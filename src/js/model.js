@@ -164,6 +164,21 @@ export async function fetchMyClaims() {
   return claims;
 }
 
+export async function fetchReceivedClaims() {
+  const { claims } = await request('/claims/received');
+  return claims;
+}
+
+export async function fetchNotifications() {
+  const { notifications } = await request('/claims/notifications');
+  return notifications;
+}
+
+export async function markNotificationRead(id) {
+  const { notification } = await request(`/claims/notifications/${encodeURIComponent(id)}/read`, { method: 'PATCH' });
+  return notification;
+}
+
 export async function fetchAdminOverview(filters = {}) {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(filters)) {

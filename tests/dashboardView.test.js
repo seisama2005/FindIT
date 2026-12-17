@@ -117,9 +117,45 @@ test('user claim dashboard renders the private status timeline without item veri
   assert.match(app.innerHTML, /Blue headphones/);
   assert.match(app.innerHTML, /FIT-12345678/);
   assert.match(app.innerHTML, /Claim submitted/);
-  assert.match(app.innerHTML, /Pending administrator review/);
+  assert.match(app.innerHTML, /Pending review/);
   assert.match(app.innerHTML, /Approved/);
   assert.doesNotMatch(app.innerHTML, /private verification details/i);
+});
+
+test('user dashboard separates received claims and pending notifications', () => {
+  const view = new DashboardView();
+  view.renderDashboard({
+    user: { name: 'Finder', email: 'finder@example.edu' },
+    tab: 'received',
+    receivedClaims: [{
+      id: 'claim-1',
+      itemId: 'found-1',
+      itemName: 'Black wallet',
+      itemReference: 'FIT-FOUND1',
+      itemImageUrl: 'https://res.cloudinary.com/test/wallet.jpg',
+      claimantName: 'Claimant',
+      explanation: 'I can describe the cards inside.',
+      details: 'A small blue transit card.',
+      status: 'pending',
+      createdAt: '2026-12-10T00:00:00.000Z',
+      updatedAt: '2026-12-10T00:00:00.000Z'
+    }],
+    notifications: [{
+      id: 'notification-1',
+      message: 'Claimant submitted a claim for Black wallet.',
+      read: false,
+      createdAt: '2026-12-10T00:00:00.000Z'
+    }],
+    items: [{ id: 'found-1', type: 'found', name: 'Black wallet', status: 'active' }]
+  });
+
+  assert.match(app.innerHTML, /Claims Received/);
+  assert.match(app.innerHTML, /Black wallet/);
+  assert.match(app.innerHTML, /Claimant/);
+  assert.match(app.innerHTML, /I can describe the cards inside/);
+  assert.match(app.innerHTML, /A small blue transit card/);
+  assert.match(app.innerHTML, /data-status="approved" data-id="claim-1">Approve/);
+  assert.match(app.innerHTML, /data-status="rejected" data-id="claim-1">Reject/);
 });
 
 test('account settings allow editing the name and uploading an optional profile photo', () => {

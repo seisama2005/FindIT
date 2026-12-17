@@ -404,7 +404,12 @@ async function showDashboard(admin, tab, routeId, filters = {}) {
     }
     const data = admin
       ? { adminData: await model.fetchAdminOverview(filters) }
-      : { items: await model.fetchMyItems(), claims: await model.fetchMyClaims() };
+      : {
+          items: await model.fetchMyItems(),
+          claims: await model.fetchMyClaims(),
+          receivedClaims: await model.fetchReceivedClaims(),
+          notifications: await model.fetchNotifications()
+        };
     if (routeId !== navigationId) return;
     dashboardView.renderDashboard({ user, admin, tab, filters, ...data });
     dashboardView.addHandlerNavigation((newTab) => navigateTo(`${admin ? '/admin' : '/dashboard'}?tab=${encodeURIComponent(newTab)}`));
@@ -453,6 +458,17 @@ async function handleDashboardAction(action, data, admin, tab, routeId) {
       await model.updateClaim(data.id, data.status);
       if (routeId !== navigationId) return;
       view.toast(`Claim ${data.status}.`);
+      return reloadDashboard(admin, tab, routeId);
+    }
+    if (action === 'review-claim') {
+      await model.updateClaim(data.id, data.status);
+      if (routeId !== navigationId) return;
+      view.toast(`Claim ${data.status}.`);
+      return reloadDashboard(admin, tab, routeId);
+    }
+    if (action === 'read-notification') {
+      await model.markNotificationRead(data.id);
+      if (routeId !== navigationId) return;
       return reloadDashboard(admin, tab, routeId);
     }
     if (action === 'toggle-user') {

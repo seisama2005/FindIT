@@ -667,6 +667,28 @@ test('FindIT API workflows against an isolated Firestore Emulator', { timeout: 6
     assert.equal(claimTwo.status, 201);
     const duplicateClaim = await createClaim(firstClaimant.token, foundId, 'I can identify the unique mark on it.');
     assert.equal(duplicateClaim.status, 409);
+    const receivedClaims = await request('/claims/received', { token: owner.token });
+    assert.equal(receivedClaims.status, 200);
+    assert.equal(receivedClaims.data.claims.length, 2);
+    assert.equal(receivedClaims.data.claims.every((claim) => claim.itemId === foundId), true);
+    assert.equal(receivedClaims.data.claims.every((claim) => Boolean(claim.claimantName)), true);
+    const thirdUserUnauthorizedView = await request('/claims/received', { token: firstClaimant.token });
+    assert.equal(thirdUserUnauthorizedView.status, 200);
+    assert.equal(thirdUserUnauthorizedView.data.claims.length, 0);
+    const ownerNotifications = await request('/claims/notifications', { token: owner.token });
+    assert.equal(ownerNotifications.status, 200);
+    assert.equal(ownerNotifications.data.notifications.filter((entry) => entry.type === 'claim_received').length, 2);
+    const ownerNotification = ownerNotifications.data.notifications.find((entry) => entry.type === 'claim_received');
+    const unauthorizedNotificationRead = await request(`/claims/notifications/${ownerNotification.id}/read`, {
+      method: 'PATCH',
+      token: firstClaimant.token
+    });
+    assert.equal(unauthorizedNotificationRead.status, 403);
+    const notificationRead = await request(`/claims/notifications/${ownerNotification.id}/read`, {
+      method: 'PATCH',
+      token: owner.token
+    });
+    assert.equal(notificationRead.status, 200);
     const privateClaims = await request('/claims/mine', { token: firstClaimant.token });
     assert.equal(privateClaims.status, 200);
     assert.equal(privateClaims.data.claims.length, 1);
@@ -684,14 +706,22 @@ test('FindIT API workflows against an isolated Firestore Emulator', { timeout: 6
     const invalidFilter = await request('/admin/overview?from=2026-02-31', { token: adminToken });
     assert.equal(invalidFilter.status, 400);
 
-    const claimApprovalResults = await Promise.all([
-      request(`/claims/${claimOne.data.claim.id}`, { method: 'PATCH', token: adminToken, body: { status: 'approved' } }),
-      request(`/claims/${claimTwo.data.claim.id}`, { method: 'PATCH', token: adminToken, body: { status: 'approved' } })
-    ]);
-    assert.deepEqual(claimApprovalResults.map((result) => result.status).sort(), [200, 409]);
-    const approved = claimApprovalResults.find((result) => result.status === 200).data.claim;
-    const rejectedApproval = claimApprovalResults.find((result) => result.status === 409);
-    assert.ok(rejectedApproval);
+    const claimantCannotApprove = await request(`/claims/${claimOne.data.claim.id}`, {
+      method: 'PATCH',
+      token: secondClaimant.token,
+      body: { status: 'approved' }
+    });
+    assert.equal(claimantCannotApprove.status, 403);
+    const approvedResponse = await request(`/claims/${claimOne.data.claim.id}`, {
+      method: 'PATCH',
+      token: owner.token,
+      body: { status: 'approved' }
+    });
+    assert.equal(approvedResponse.status, 200);
+    const approved = approvedResponse.data.claim;
+    const claimantNotifications = await request('/claims/notifications', { token: firstClaimant.token });
+    assert.equal(claimantNotifications.status, 200);
+    assert.equal(claimantNotifications.data.notifications.some((entry) => entry.type === 'claim_approved'), true);
 
     const approvedItem = await request(`/items/${foundId}`);
     assert.equal(approvedItem.data.item.status, 'claim_approved');
@@ -733,13 +763,16 @@ test('FindIT API workflows against an isolated Firestore Emulator', { timeout: 6
     const losingClaimId = approved.id === claimOne.data.claim.id ? claimTwo.data.claim.id : claimOne.data.claim.id;
     const rejected = await request(`/claims/${losingClaimId}`, {
       method: 'PATCH',
-      token: adminToken,
+      token: owner.token,
       body: { status: 'rejected' }
     });
     assert.equal(rejected.status, 200);
+    const rejectedClaimant = approved.id === claimOne.data.claim.id ? secondClaimant : firstClaimant;
+    const rejectedNotifications = await request('/claims/notifications', { token: rejectedClaimant.token });
+    assert.equal(rejectedNotifications.data.notifications.some((entry) => entry.type === 'claim_rejected'), true);
     const invalidTransition = await request(`/claims/${losingClaimId}`, {
       method: 'PATCH',
-      token: adminToken,
+      token: owner.token,
       body: { status: 'approved' }
     });
     assert.equal(invalidTransition.status, 409);

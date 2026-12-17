@@ -37,7 +37,7 @@ export default class ItemView extends View {
                 <div class="form-field"><label for="claim-explanation">Why do you believe this item is yours? *</label><textarea id="claim-explanation" name="explanation" minlength="10" required></textarea><span class="field-error" data-error-for="explanation"></span></div>
                 <div class="form-field"><label for="claim-details">Additional identifying details</label><textarea id="claim-details" name="details" placeholder="Keep unique identifying details private; they help us verify ownership."></textarea></div>
                 <div class="form-field"><label for="claim-photo">Supporting photograph (optional)</label><input id="claim-photo" name="image" type="file" accept="image/jpeg,image/png,image/webp,image/gif"><img class="image-preview" id="claim-preview" alt="Selected supporting photograph preview"><span class="privacy-note">Claim photographs are not uploaded or shared. Use the private details field to describe identifying evidence.</span></div>
-                <p class="privacy-note">Your claim and identifying details are private and visible only to you and authorized administrators.</p>
+                <p class="privacy-note">Your claim and identifying details are private and visible only to you and the person who posted this found item.</p>
                 <div class="form-message" id="claim-message" hidden></div>
                 <button class="button button-primary" type="submit">Send private claim</button>
               </form>
